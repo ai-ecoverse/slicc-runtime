@@ -1,0 +1,3 @@
+# slicc-runtime
+
+`@ai-ecoverse/slicc-runtime`: the shared library of SLICC's optional runtimes (slicc-linux, slicc-windows, slicc-darwin): launcher↔page framed stdio protocol, facade server, bundler, path mapping, CONNECT tunnel, ELF/PE/Mach-O sniffing, missing-runtime messages. Plain ESM in `src/`, declarations in `types/`. README.md is the spec; read it before changing behaviour. No comments in any file. No CLAUDE.md. Unit tests live in the gitignored `test/unit/` (`npm run test:unit`; the pre-commit hook wants 100% of changed lines); committed tests in `test/integration/`. `npm run lint` and `npm test` must pass. Never use ports 9222-9229. Releases come from `main` via semantic-release; never move or delete a pushed tag.

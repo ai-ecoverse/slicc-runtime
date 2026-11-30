@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { bundle, main, resolveSpecifier, SELF } from '../../src/bundle.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'slicc-runtime-bundle-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+const write = (name, text) => {
+  const path = join(dir, name);
+  writeFileSync(path, text);
+  return path;
+};
+
+const sink = () => {
+  const lines = [];
+  return { lines, write: (text) => lines.push(text) };
+};
+
+test('a bundle has no imports and keeps the entry exports', async () => {
+  write(
+    'helper.mjs',
+    "const secret = 2;\nexport const twice = (n) => n * secret;\nconst hidden = 1;\nexport { hidden as one };\nexport { frame } from '@ai-ecoverse/slicc-runtime/protocol';\n"
+  );
+  write('side.mjs', 'globalThis.sliccBundleSide = true;\n');
+  write('star.mjs', "export * from './helper.mjs';\nexport class Thing {}\n");
+  write(
+    'names.mjs',
+    'export function a() { return "a"; }\nexport async function b() { return "b"; }\nexport const c = 3;\n'
+  );
+  const entry = write(
+    'entry.mjs',
+    [
+      "import './side.mjs';",
+      "import * as star from './star.mjs';",
+      "import { twice, one as uno } from './helper.mjs';",
+      "import { a, b, c } from './names.mjs';",
+      'import {',
+      '  runLauncher,',
+      '  parseArgv,',
+      "} from '@ai-ecoverse/slicc-runtime/launcher';",
+      "export { sniff } from '@ai-ecoverse/slicc-runtime';",
+      'export const value = twice(21) + uno + c;',
+      'export const kinds = [typeof runLauncher, typeof star.Thing, typeof star.frame, a()];',
+      'export const parsed = parseArgv(["x", "--binfmt", "/f", "f"]);',
+      'export default async function main() { return b(); }',
+      '',
+    ].join('\n')
+  );
+  const code = bundle(entry);
+  assert.doesNotMatch(code, /^\s*import\s/m);
+  assert.doesNotMatch(code, /from\s+['"]/);
+  const out = write('out.mjs', code);
+  const mod = await import(pathToFileURL(out).href);
+  assert.equal(mod.value, 46);
+  assert.deepEqual(mod.kinds, ['function', 'function', 'function', 'a']);
+  assert.deepEqual(mod.parsed, { file: '/f', argv0: 'f', args: [], binfmt: true });
+  assert.equal(typeof mod.sniff, 'function');
+  assert.equal(await mod.default(), 'b');
+  assert.equal(globalThis.sliccBundleSide, true);
+});
+
+test('the bin writes each pair and reports usage and errors', () => {
+  const entry = write(
+    'tiny.mjs',
+    "import { VERSION } from '@ai-ecoverse/slicc-runtime/protocol';\nexport default VERSION;\n"
+  );
+  const out = join(dir, 'nested', 'tiny.out.mjs');
+  assert.equal(main([entry, out], { stderr: sink() }), 0);
+  assert.match(readFileSync(out, 'utf8'), /export default VERSION/);
+  const usage = sink();
+  assert.equal(main([entry], { stderr: usage }), 2);
+  assert.match(usage.lines[0], /^usage: slicc-runtime-bundle/);
+  const failed = sink();
+  assert.equal(main([write('bad.mjs', "import x from 'left-pad';\n"), out], { stderr: failed }), 1);
+  assert.match(failed.lines[0], /can't bundle "left-pad"/);
+});
+
+test('cycles, defaults in imported modules, export * in the entry and node: imports are refused', () => {
+  write('cycle-a.mjs', "import { b } from './cycle-b.mjs';\nexport const a = 1;\n");
+  write('cycle-b.mjs', "import { a } from './cycle-a.mjs';\nexport const b = 2;\n");
+  assert.throws(() => bundle(join(dir, 'cycle-a.mjs')), /import cycle/);
+  write('dflt.mjs', 'export default 1;\n');
+  assert.throws(
+    () => bundle(write('uses-dflt.mjs', "import d from './dflt.mjs';\nexport { d };\n")),
+    /default export/
+  );
+  assert.throws(
+    () => bundle(write('star-entry.mjs', "export * from './names.mjs';\n")),
+    /export \* in the entry/
+  );
+  assert.throws(
+    () => bundle(write('node.mjs', "import { readFileSync } from 'node:fs';\n")),
+    /can't bundle "node:fs"/
+  );
+  write('let.mjs', 'export let n = 0;\n');
+  assert.throws(
+    () => bundle(write('live.mjs', "import { n } from './let.mjs';\nexport const m = n;\n")),
+    /"n" is exported as let or var/
+  );
+  write('var-list.mjs', 'var count = 0;\nexport { count };\n');
+  assert.throws(
+    () =>
+      bundle(write('uses-var.mjs', "import { count } from './var-list.mjs';\nexport { count };\n")),
+    /"count" is exported as let or var/
+  );
+  write(
+    'multi.mjs',
+    'let a = 0,\n  n = 0;\nconst [k] = [1];\nexport function inc() { n++; }\nexport { n, k };\n'
+  );
+  assert.throws(
+    () =>
+      bundle(
+        write('uses-multi.mjs', "import { n, inc } from './multi.mjs';\nexport { n, inc };\n")
+      ),
+    /"n" is exported as let or var/
+  );
+  write('destructured.mjs', 'let { d } = { d: 1 };\nexport { d };\n');
+  assert.throws(
+    () => bundle(write('uses-d.mjs', "import { d } from './destructured.mjs';\nexport { d };\n")),
+    /"d" is exported as let or var/
+  );
+  assert.throws(() => resolveSpecifier(`${SELF}/missing`, '/x.mjs'), /can't bundle/);
+  assert.match(resolveSpecifier(SELF, '/x.mjs'), /src[/\\]index\.mjs$/);
+});
