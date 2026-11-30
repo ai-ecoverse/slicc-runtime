@@ -107,6 +107,22 @@ test('cycles, defaults in imported modules, export * in the entry and node: impo
       bundle(write('uses-var.mjs', "import { count } from './var-list.mjs';\nexport { count };\n")),
     /"count" is exported as let or var/
   );
+  write(
+    'multi.mjs',
+    'let a = 0,\n  n = 0;\nconst [k] = [1];\nexport function inc() { n++; }\nexport { n, k };\n'
+  );
+  assert.throws(
+    () =>
+      bundle(
+        write('uses-multi.mjs', "import { n, inc } from './multi.mjs';\nexport { n, inc };\n")
+      ),
+    /"n" is exported as let or var/
+  );
+  write('destructured.mjs', 'let { d } = { d: 1 };\nexport { d };\n');
+  assert.throws(
+    () => bundle(write('uses-d.mjs', "import { d } from './destructured.mjs';\nexport { d };\n")),
+    /"d" is exported as let or var/
+  );
   assert.throws(() => resolveSpecifier(`${SELF}/missing`, '/x.mjs'), /can't bundle/);
   assert.match(resolveSpecifier(SELF, '/x.mjs'), /src[/\\]index\.mjs$/);
 });

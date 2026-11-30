@@ -48,7 +48,7 @@ It refuses, naming the file:
 - any other bare specifier, and `node:` imports;
 - an import cycle;
 - a default export in an imported module;
-- a `let` or `var` exported from an imported module (`export let`, or `export { x }` of one), since an import of it would be a copy rather than a live binding;
+- a `let` or `var` exported from an imported module (`export let`, or `export { x }` of a name a top-level `let` or `var` statement mentions), since an import of it would be a copy rather than a live binding;
 - `export *` in the entry.
 
 esbuild (`--bundle --format=esm`) does the same job, if a runtime prefers it.

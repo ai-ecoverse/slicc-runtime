@@ -102,7 +102,12 @@ function wrapped(mod, body, id, name) {
     })
     .replace(LIST_EXPORT, (_, list) => {
       for (const { name: from, alias } of bindings(list)) {
-        if (new RegExp(`^(?:let|var)\\s+${from.replaceAll('$', '\\$')}\\b`, 'm').test(body))
+        if (
+          new RegExp(
+            `^(?:let|var)\\s[^;]*(?<![\\w$])${from.replaceAll('$', '\\$')}(?![\\w$])`,
+            'm'
+          ).test(body)
+        )
           throw mutable(mod, from);
         names.push(from === alias ? from : `${alias}: ${from}`);
       }
