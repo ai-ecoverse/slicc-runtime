@@ -1,6 +1,7 @@
 import {
   credit,
   EXIT_MISSING,
+  FILE_MAX,
   FORWARDED,
   FRAME,
   fileFrame,
@@ -112,7 +113,7 @@ async function serveNeed(ctx, out, payload) {
   const paths = json(payload)?.paths ?? [];
   for (const path of paths) {
     const data = await ctx.fs.readFile(path).catch(() => null);
-    if (data) await out.raw(fileFrame(FRAME.FILE, path, data));
+    if (data && data.length <= FILE_MAX) await out.raw(fileFrame(FRAME.FILE, path, data));
   }
   await out.send(FRAME.READY);
 }

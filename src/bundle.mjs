@@ -83,6 +83,12 @@ function topLevel(mod, body, id) {
   });
 }
 
+function mutable(mod, name) {
+  return new Error(
+    `slicc-runtime-bundle: ${mod.file}: "${name}" is exported as let or var; a bundle can't keep it live, so export a const or a function`
+  );
+}
+
 function wrapped(mod, body, id, name) {
   const names = [];
   const spreads = [];
@@ -95,11 +101,15 @@ function wrapped(mod, body, id, name) {
       return '';
     })
     .replace(LIST_EXPORT, (_, list) => {
-      for (const { name: from, alias } of bindings(list))
+      for (const { name: from, alias } of bindings(list)) {
+        if (new RegExp(`^(?:let|var)\\s+${from.replaceAll('$', '\\$')}\\b`, 'm').test(body))
+          throw mutable(mod, from);
         names.push(from === alias ? from : `${alias}: ${from}`);
+      }
       return '';
     })
     .replace(DECLARATION, (_, kind, declared) => {
+      if (kind === 'let' || kind === 'var') throw mutable(mod, declared);
       names.push(declared);
       return `${kind} ${declared}`;
     });

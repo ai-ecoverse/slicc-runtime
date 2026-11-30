@@ -41,13 +41,14 @@ slicc-kernel runs a JS command from one self-contained module, with no relative 
 `slicc-runtime-bundle <entry> <out> [<entry> <out>…]` writes each entry and everything it imports into one ES module. It follows relative imports, and `@ai-ecoverse/slicc-runtime` and its subpaths, which resolve to the copy of this package that the bin belongs to. Each imported module runs in a function scope of its own, in dependency order, and the entry keeps its own exports, its default export included. It takes:
 
 - `import { a, b as c } from …`, `import * as ns from …` and `import './x.mjs'`;
-- top-level `export function`, `export async function`, `export const`, `export let`, `export class`, `export { a, b as c }`, `export { a } from …` and `export * from …`.
+- top-level `export function`, `export async function`, `export const`, `export class`, `export { a, b as c }`, `export { a } from …` and `export * from …`.
 
 It refuses, naming the file:
 
 - any other bare specifier, and `node:` imports;
 - an import cycle;
 - a default export in an imported module;
+- a `let` or `var` exported from an imported module (`export let`, or `export { x }` of one), since an import of it would be a copy rather than a live binding;
 - `export *` in the entry.
 
 esbuild (`--bundle --format=esm`) does the same job, if a runtime prefers it.
@@ -100,7 +101,7 @@ The package names the bundled module twice: once for the user and once for binfm
 7. **Signals:** `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1` and `SIGUSR2` (or `signals`) are caught and sent as `SIGNAL`.
 8. **Stdin** is read only after `STARTED`, at most 64 KiB per read, and at most `WINDOW` bytes (1 MiB) ahead of what the page took (`CREDIT`). End of file sends `EOF`.
 9. **Output:** each `STDOUT` or `STDERR` frame is written to fd 1 or 2 and then acknowledged (`ACK`). A write that fails (a closed pipe) ends the run as `SIGPIPE`.
-10. **Files:** `NEED` reads each listed path with `ctx.fs.readFile` as the caller, answers with a `FILE` frame for each it could read, then `READY`. `PUT` writes with `ctx.fs.writeFile` as the caller, and a failure prints `<name>: <path>: <error>` without ending the run.
+10. **Files:** `NEED` reads each listed path with `ctx.fs.readFile` as the caller, answers with a `FILE` frame for each it could read and that fits in `FILE_MAX`, then `READY`, one `NEED` at a time. `PUT` writes with `ctx.fs.writeFile` as the caller, and a failure prints `<name>: <path>: <error>` without ending the run.
 11. **The end:**
    - `EXIT { code }` exits with `code`.
    - `EXIT { signal }` resets the launcher's handler for that signal and kills the launcher with it, so the shell sees a death by that signal (`128 + n`, `signal` set) as with a native program. `SIGCHLD`, `SIGCONT`, `SIGURG` and `SIGWINCH`, whose default is to ignore, just give `128 + n`.
@@ -144,11 +145,11 @@ Each launcher connection is one session. The first frame must be a valid `HELLO`
 | `tty` | `{ cols, rows }` in pty mode, `null` in pipe mode |
 | `hello`, `stamp` | the whole HELLO, and the kernel's stamp of the connecting process (`pid`, `uid`, `gid`, `user`, `groups`, …), the only identity to trust |
 | `stdin` | a `ReadableStream` of the caller's input. A chunk counts as taken, and is credited to the launcher, when it is read, so a program that doesn't read stdin holds the launcher at one window. Reading it also sends `STARTED` |
-| `stdout(bytes)`, `stderr(bytes)` | send output, resolving once the launcher has acknowledged enough of it to keep at most `window` (1 MiB) unacknowledged. Await them for backpressure. The first one also sends `STARTED`. In pty mode everything goes to `stdout` |
+| `stdout(bytes)`, `stderr(bytes)` | send output of any size, in frames of at most 64 KiB (`CHUNK`), each sent only while at most `window` (1 MiB) is unacknowledged, and resolve once the last is sent. Await them for backpressure. The first one also sends `STARTED`. In pty mode everything goes to `stdout` |
 | `started(info)` | sends `STARTED` with `info` (`{ pid, … }`) once the program runs, so the launcher starts reading stdin. Later calls do nothing |
 | `on(event, listener)` | `'signal'` (the signal's name), `'resize'` (`{ cols, rows }`) and `'close'` (the launcher went away). Events that come before a listener is registered are kept for the first one. It returns a function that removes the listener |
 | `signal` | an `AbortSignal` that aborts when the launcher's connection closes, when the run ends, or on a protocol error |
-| `files` | `{ stamps, read(paths), write(path, data) }`: `stamps` is HELLO's list, `read` asks the launcher for files (`NEED`) and resolves with the `{ path, data }` it could read, and `write` sends one back (`PUT`) |
+| `files` | `{ stamps, read(paths), write(path, data) }`: `stamps` is HELLO's list, `read` asks the launcher for files (`NEED`) and resolves with the `{ path, data }` it could read (a file over `FILE_MAX`, 16 MiB less 64 KiB, counts as unreadable), and `write` sends one back (`PUT`), rejecting with a `RangeError` over `FILE_MAX`. Reads may overlap: the launcher answers `NEED`s in order, and each `READY` settles the oldest read. A read after the session ended resolves with nothing |
 
 `run` resolves with a number, `{ code }` or `{ signal }` (a number or a name such as `'SIGTERM'`), sent as `EXIT`. A thrown `Refusal` (`new Refusal(message, code = 126)`, or `refuse(message, code)`) is sent as `REFUSED`, and the launcher prints it as it is: this is how a runtime reports a missing root image or engine with `explain()`. Any other throw is sent as `ERROR` with its message.
 

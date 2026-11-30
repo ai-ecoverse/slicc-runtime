@@ -3,6 +3,8 @@ export const HEADER = 5;
 export const WINDOW = 1024 * 1024;
 export const MAX_FRAME = 16 * 1024 * 1024;
 export const READ_MAX = 64 * 1024;
+export const CHUNK = 64 * 1024;
+export const FILE_MAX = MAX_FRAME - 64 * 1024;
 export const EXIT_MISSING = 126;
 
 export const FRAME = Object.freeze({

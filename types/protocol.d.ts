@@ -3,6 +3,8 @@ export declare const HEADER: 5;
 export declare const WINDOW: number;
 export declare const MAX_FRAME: number;
 export declare const READ_MAX: number;
+export declare const CHUNK: number;
+export declare const FILE_MAX: number;
 export declare const EXIT_MISSING: 126;
 
 export declare const FRAME: Readonly<{

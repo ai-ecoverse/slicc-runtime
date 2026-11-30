@@ -3,7 +3,16 @@ import { test } from 'node:test';
 import { runLauncher } from '../../src/launcher.mjs';
 import { prepend } from '../../src/network.mjs';
 import { activateRuntime, facadeHook, installed, refuse } from '../../src/page.mjs';
-import { bytesOf, credit, FRAME, frame, json, reader } from '../../src/protocol.mjs';
+import {
+  bytesOf,
+  credit,
+  FILE_MAX,
+  FRAME,
+  frame,
+  json,
+  MAX_FRAME,
+  reader,
+} from '../../src/protocol.mjs';
 import { libcOf, sniff, sniffFile } from '../../src/sniff.mjs';
 import { elf, macho, pe } from './binaries.mjs';
 import { fakeCtx } from './fake.mjs';
@@ -263,4 +272,58 @@ test('a tunnel stream can be cancelled', async () => {
   const stream = prepend(conn, new Uint8Array(0));
   await stream.readable.cancel('bye');
   assert.equal(cancelled, 'bye');
+});
+
+test('concurrent files.read calls resolve in order, and a late one resolves empty', async () => {
+  let request;
+  const files = { '/w/a': 'A', '/w/b': 'B', '/w/big': new Uint8Array(FILE_MAX + 1) };
+  const fake = fakeCtx({
+    argv: ['demo', 'ls'],
+    env,
+    files,
+    hook: facadeHook(async (r) => {
+      request = r;
+      const [a, b, big] = await Promise.all([
+        r.files.read(['/w/a']),
+        r.files.read(['/w/b']),
+        r.files.read(['/w/big']),
+      ]);
+      assert.deepEqual(
+        [...a, ...b].map(({ path }) => path),
+        ['/w/a', '/w/b']
+      );
+      assert.deepEqual(big, []);
+      await assert.rejects(r.files.write('/w/huge', new Uint8Array(FILE_MAX + 1)), RangeError);
+      return 0;
+    }),
+  });
+  assert.equal(await runLauncher(fake.ctx, options), 0);
+  assert.deepEqual(await request.files.read(['/w/a']), []);
+});
+
+test('stdout larger than a frame arrives whole, in credit-bounded chunks', async () => {
+  const big = new Uint8Array(MAX_FRAME + 100_000).fill(7);
+  const fake = fakeCtx({
+    argv: ['demo', 'cat'],
+    env,
+    hook: facadeHook(
+      async (request) => {
+        await request.stdout(big);
+        return 0;
+      },
+      { window: 256 * 1024 }
+    ),
+  });
+  const sizes = [];
+  const write = fake.ctx.write;
+  fake.ctx.write = (fd, bytes) => {
+    sizes.push(bytes.length);
+    return write(fd, bytes);
+  };
+  assert.equal(await runLauncher(fake.ctx, options), 0);
+  assert.equal(
+    sizes.reduce((a, b) => a + b, 0),
+    big.length
+  );
+  assert.ok(Math.max(...sizes) <= 64 * 1024);
 });

@@ -1,7 +1,10 @@
 import {
+  bytesOf,
+  CHUNK,
   credit,
   EXIT_MISSING,
   exitOf,
+  FILE_MAX,
   FRAME,
   fileFrame,
   fileOf,
@@ -111,7 +114,11 @@ function session(run, stamp, options) {
   const window = credit(options.window ?? WINDOW);
   const bus = events();
   const abort = new AbortController();
-  const state = { hello: false, started: false, finished: false, fetching: null };
+  const state = { hello: false, started: false, finished: false };
+  const fetches = [];
+  const settle = () => {
+    for (const fetch of fetches.splice(0)) fetch.resolve([]);
+  };
   const out = (bytes) => {
     if (!state.finished) conn.onmessage?.(bytes);
   };
@@ -120,6 +127,7 @@ function session(run, stamp, options) {
     state.finished = true;
     window.release();
     input.end();
+    settle();
     if (!abort.signal.aborted) abort.abort(reason ?? 'finished');
     conn.onclose?.(reason);
   };
@@ -132,17 +140,28 @@ function session(run, stamp, options) {
   const emit = (type) => async (bytes) => {
     if (state.finished || !bytes?.length) return;
     started();
-    out(frame(type, bytes));
-    await window.spend(bytes.length);
+    for (let at = 0; at < bytes.length && !state.finished; at += CHUNK) {
+      const chunk = bytes.subarray(at, at + CHUNK);
+      out(frame(type, chunk));
+      await window.spend(chunk.length);
+    }
   };
   const files = (hello) => ({
     stamps: Array.isArray(hello.stamps) ? hello.stamps : [],
     read: (paths) =>
       new Promise((resolve) => {
-        state.fetching = { got: [], resolve };
+        if (state.finished) return resolve([]);
+        fetches.push({ got: [], resolve });
         out(frame(FRAME.NEED, JSON.stringify({ paths })));
       }),
-    write: async (path, data) => out(fileFrame(FRAME.PUT, path, data)),
+    write: async (path, data) => {
+      const bytes = bytesOf(data);
+      if (bytes.length > FILE_MAX)
+        throw new RangeError(
+          `${path}: ${bytes.length} bytes is more than one PUT carries (${FILE_MAX})`
+        );
+      out(fileFrame(FRAME.PUT, path, bytes));
+    },
   });
 
   async function launch(hello) {
@@ -184,10 +203,9 @@ function session(run, stamp, options) {
       if (name) bus.emit('signal', name);
       return;
     }
-    if (type === FRAME.FILE && state.fetching) return state.fetching.got.push(fileOf(payload));
-    if (type === FRAME.READY && state.fetching) {
-      const { got, resolve } = state.fetching;
-      state.fetching = null;
+    if (type === FRAME.FILE && fetches.length) return fetches[0].got.push(fileOf(payload));
+    if (type === FRAME.READY && fetches.length) {
+      const { got, resolve } = fetches.shift();
       return resolve(got);
     }
     return options.onFrame?.({ type, payload });
@@ -218,7 +236,7 @@ function session(run, stamp, options) {
   conn.close = (reason) => {
     if (state.finished) return;
     bus.emit('close', reason ?? 'closed');
-    if (state.fetching) state.fetching.resolve([]);
+    settle();
     state.finished = true;
     window.release();
     input.end();

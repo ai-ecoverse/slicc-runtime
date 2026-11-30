@@ -29,7 +29,7 @@ test('a bundle has no imports and keeps the entry exports', async () => {
   write('star.mjs', "export * from './helper.mjs';\nexport class Thing {}\n");
   write(
     'names.mjs',
-    'export function a() { return "a"; }\nexport async function b() { return "b"; }\nexport let c = 3;\n'
+    'export function a() { return "a"; }\nexport async function b() { return "b"; }\nexport const c = 3;\n'
   );
   const entry = write(
     'entry.mjs',
@@ -95,6 +95,17 @@ test('cycles, defaults in imported modules, export * in the entry and node: impo
   assert.throws(
     () => bundle(write('node.mjs', "import { readFileSync } from 'node:fs';\n")),
     /can't bundle "node:fs"/
+  );
+  write('let.mjs', 'export let n = 0;\n');
+  assert.throws(
+    () => bundle(write('live.mjs', "import { n } from './let.mjs';\nexport const m = n;\n")),
+    /"n" is exported as let or var/
+  );
+  write('var-list.mjs', 'var count = 0;\nexport { count };\n');
+  assert.throws(
+    () =>
+      bundle(write('uses-var.mjs', "import { count } from './var-list.mjs';\nexport { count };\n")),
+    /"count" is exported as let or var/
   );
   assert.throws(() => resolveSpecifier(`${SELF}/missing`, '/x.mjs'), /can't bundle/);
   assert.match(resolveSpecifier(SELF, '/x.mjs'), /src[/\\]index\.mjs$/);
