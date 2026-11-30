@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: read
+  issues: write
+  pull-requests: write
+  statuses: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v3.0.0
+    secrets: inherit
+    with:
+      test-glob: test/integration/*.test.mjs
+      shards: 1
+      review-prompt: |
+        SLICC-RUNTIME
+
+        This repository is slicc-runtime (`@ai-ecoverse/slicc-runtime`), the shared library of SLICC's optional runtimes (slicc-linux, slicc-windows, slicc-darwin). It holds the framed, credit-limited stdio protocol between a runtime's launcher (a slicc-kernel JS command) and its page module (`src/protocol.mjs`, `src/launcher.mjs`, `src/page.mjs`), the bundler that makes a launcher one self-contained module (`src/bundle.mjs`), path mapping (`src/paths.mjs`), the CONNECT tunnel into the kernel's proxy (`src/network.mjs`), ELF, PE and Mach-O sniffing (`src/sniff.mjs`) and the missing-runtime messages (`src/explain.mjs`), with TypeScript declarations in `types/`. The README is the contract: read the sections the change touches first. `git diff origin/main...HEAD`, or `$RUNNER_TEMP/review/context/pr.diff`, is the change.
+
+        Look for real defects, in this order:
+        1. Correctness: launcher and page agree on every frame, its direction and its payload; credit bounds both stdout and stdin; exit codes and signals map as the README says (126 for refusals, 128+n and a kill of the launcher itself with the same signal); sniffing reads only the bytes it was given and never throws on truncated or hostile headers; messages match the README's format exactly.
+        2. Security: a frame's size is bounded before it is buffered; the page never trusts HELLO fields for identity (the kernel's stamp is the identity); file staging reads and writes only as the calling process through the launcher's `ctx.fs`.
+        3. Tests: every behaviour change has an integration test in `test/integration/`, and the declarations in `types/` match the code.
+        4. Repo rules: no comments anywhere (YAML too), no unit tests in git, and a conventional-commit title (`fix`, `feat` and `perf` release, the rest don't).

@@ -1,0 +1,5 @@
+{
+  "extends": "@ai-ecoverse/slicc-shared-web/tsconfig.json",
+  "compilerOptions": { "skipLibCheck": false },
+  "include": ["types/**/*.d.ts", "test/integration/types/**/*.ts"]
+}
