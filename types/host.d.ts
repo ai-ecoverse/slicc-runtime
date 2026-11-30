@@ -89,6 +89,7 @@ export interface RuntimeHost {
   storage: Storage;
   log(line: string): void;
   runtimes(): Promise<RuntimeInfo[]>;
+  approve?(request: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<unknown>;
 }
 
 export interface ActiveRuntime {

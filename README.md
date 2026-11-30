@@ -20,7 +20,7 @@ This library holds what the three runtimes share:
 | `@ai-ecoverse/slicc-runtime/bundle` | `bundle(entry)`, also the `slicc-runtime-bundle` bin |
 | `@ai-ecoverse/slicc-runtime` | all of the above but `bundle` |
 
-Everything is plain ESM with no dependencies. The TypeScript declarations are in `types/`, and every entry names its own. They include the contract's `RuntimeHost`, `RuntimeInfo`, `RuntimePageModule`, `ActiveRuntime`, `RunRequest` and `RunResult` (`types/host.d.ts` and `types/page.d.ts`).
+Everything is plain ESM with no dependencies. The TypeScript declarations are in `types/`, and every entry names its own. They include the contract's `RuntimeHost` (with bios's optional `approve(request, { signal })`, seven's sudo approvals for a guest's own sudo), `RuntimeInfo`, `RuntimePageModule`, `ActiveRuntime`, `RunRequest` and `RunResult` (`types/host.d.ts` and `types/page.d.ts`).
 
 The contract this implements is [Contract v0](https://github.com/ai-ecoverse/slicc-bios/issues/1970) in slicc-bios#1970.
 
