@@ -30,6 +30,7 @@ export function resolveSpecifier(specifier, from) {
 
 function bindings(list) {
   return list
+    .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
@@ -84,6 +85,11 @@ function topLevel(mod, body, id) {
 }
 
 const OPEN = { '(': ')', '[': ']', '{': '}' };
+const ID = '[\\p{ID_Start}$_][\\p{ID_Continue}$\\u200C\\u200D]*';
+const WORD_CHAR = /[\p{ID_Continue}$\u200C\u200D]/u;
+const WORD = /^[\p{ID_Continue}$\u200C\u200D]+/u;
+const IDENTIFIER = new RegExp(`^${ID}$`, 'u');
+const HEAD = new RegExp(`^(const|class|(?:async\\s+)?function\\s*\\*?)\\s*(${ID})?`, 'u');
 const REGEX_AFTER =
   /^(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
 const CONTINUES =
@@ -141,8 +147,8 @@ function lexer(text) {
     if (c === '"' || c === "'" || c === '`') end = skipString(text, i);
     else if (c === '/' && regexHere(prev)) end = skipRegex(text, i);
     else if (OPEN[c]) end = skipGroup(text, i);
-    else if (/[\w$]/.test(c)) {
-      const word = /^[\w$]+/.exec(text.slice(i))[0];
+    else if (WORD_CHAR.test(c)) {
+      const word = WORD.exec(text.slice(i))[0];
       prev.word = word;
       prev.char = word.at(-1);
       return i + word.length;
@@ -190,15 +196,49 @@ function statementEnd(text, at) {
   while (i < text.length) {
     const c = text[i];
     if (c === ';') return i;
-    if (c === '\n' && !CONTINUES.test(code(text.slice(at, i))) && !continuesAfter(text, i + 1))
-      return i;
+    if (c === '\n' && !continues(text.slice(at, i)) && !continuesAfter(text, i + 1)) return i;
     i = c === '\n' ? i + 1 : step(i);
   }
   return i;
 }
 
+function continues(text) {
+  const tail = code(text).replace(/([\p{ID_Continue}$)\]])\s*(?:\+\+|--)\s*$/u, '$1');
+  return CONTINUES.test(tail);
+}
+
+function trivia(text, i, prev) {
+  const c = text[i];
+  if (c === '/' && text[i + 1] === '/') return { end: skipLine(text, i), out: ' ' };
+  if (c === '/' && text[i + 1] === '*') return { end: skipBlockComment(text, i), out: ' ' };
+  if (c === '"' || c === "'" || c === '`') return { end: skipString(text, i), out: '0' };
+  if (c === '/' && regexHere(prev)) return { end: skipRegex(text, i), out: '0' };
+  return null;
+}
+
 function code(text) {
-  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
+  const prev = { char: '', word: '' };
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    const skipped = trivia(text, i, prev);
+    if (skipped) {
+      out += skipped.out;
+      if (skipped.out === '0') Object.assign(prev, { char: '0', word: '' });
+      i = skipped.end;
+    } else if (WORD_CHAR.test(c)) {
+      const word = WORD.exec(text.slice(i))[0];
+      out += word;
+      Object.assign(prev, { char: word.at(-1), word });
+      i += word.length;
+    } else {
+      out += c;
+      if (!/\s/.test(c)) Object.assign(prev, { char: c, word: '' });
+      i++;
+    }
+  }
+  return out;
 }
 
 function splitTop(text, separator) {
@@ -223,7 +263,7 @@ function targetOf(part) {
 
 function patternNames(pattern) {
   const text = code(pattern).trim();
-  if (/^[A-Za-z_$][\w$]*$/.test(text)) return [text];
+  if (IDENTIFIER.test(text)) return [text];
   const open = text[0];
   if ((open !== '{' && open !== '[') || !text.endsWith(OPEN[open])) return [];
   return splitTop(text.slice(1, -1), ',').flatMap((element) => {
@@ -239,7 +279,7 @@ function patternNames(pattern) {
 }
 
 export function topLevelNames(body) {
-  const constants = new Set();
+  const constants = new Map();
   const functions = new Set();
   let i = 0;
   while (i < body.length) {
@@ -248,26 +288,58 @@ export function topLevelNames(body) {
     if (i >= body.length) break;
     const end = statementEnd(body, i);
     const statement = body.slice(i, end);
-    const head = /^(const|class|(?:async\s+)?function\s*\*?)\s*([A-Za-z_$][\w$]*)?/.exec(
-      code(statement)
-    );
+    const head = HEAD.exec(code(statement));
     if (head?.[1] === 'const')
       for (const declarator of splitTop(statement.slice(5), ','))
-        for (const name of patternNames(targetOf(declarator))) constants.add(name);
-    else if (head?.[1] === 'class' && head[2]) constants.add(head[2]);
+        for (const name of patternNames(targetOf(declarator)))
+          constants.set(name, { kind: 'const', statement });
+    else if (head?.[1] === 'class' && head[2]) constants.set(head[2], { kind: 'class', statement });
     else if (head?.[2]) functions.add(head[2]);
     i = end + 1;
   }
   return { constants, functions };
 }
 
-export function bindingProbe(inner) {
-  const prepared = `"use strict";\n${inner.replace(/\bimport\.meta\b/g, 'sliccRuntimeImportMeta')}`;
+function prepare(text) {
+  return `"use strict";\n${text.replace(/\bimport\.meta\b/g, 'sliccRuntimeImportMeta')}`;
+}
+
+function compiles(text) {
   try {
-    new Function(prepared);
+    new Function(text);
+    return true;
   } catch {
-    return null;
+    return false;
   }
+}
+
+export function provenConst(name, { kind, statement }) {
+  const own = prepare(statement);
+  const single =
+    kind === 'const'
+      ? compiles(`"use strict";\nfor (${own.slice(14)}\n; false; ) {}`)
+      : compiles(`"use strict";\n(${own.slice(14)}\n);`);
+  return (
+    single &&
+    compiles(`"use strict";\n{${own.slice(14)}\n;}`) &&
+    !compiles(`"use strict";\n{${own.slice(14)}\n; let ${name}; }`)
+  );
+}
+
+function escaped(name) {
+  return name.replace(/[$]/g, '\\$');
+}
+
+function varMentions(body, name) {
+  return new RegExp(
+    `(?:^|[^\\p{ID_Continue}$.])var\\s[^;]*(?<![\\p{ID_Continue}$])${escaped(name)}(?![\\p{ID_Continue}$])`,
+    'u'
+  ).test(code(body));
+}
+
+export function bindingProbe(inner) {
+  const prepared = prepare(inner);
+  if (!compiles(prepared)) return null;
   return (name) => {
     try {
       new Function(`${prepared}\n;var ${name};`);
@@ -289,8 +361,9 @@ export function firstMutable(inner, names) {
   const probe = bindingProbe(inner);
   const { constants, functions } = topLevelNames(inner);
   return names.find((name) => {
-    if (!probe) return legacyMutable(inner, name);
-    return probe(name) ? !constants.has(name) : !functions.has(name);
+    if (!probe || !IDENTIFIER.test(name)) return legacyMutable(inner, name);
+    if (probe(name)) return !constants.has(name) || !provenConst(name, constants.get(name));
+    return !functions.has(name) || varMentions(inner, name);
   });
 }
 

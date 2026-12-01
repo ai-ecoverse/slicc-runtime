@@ -142,6 +142,38 @@ test('a let or var the scanner could misread is still refused, so no import beco
   );
 });
 
+test('a const statement never absorbs the next line, and names with comments or Unicode are kept', async () => {
+  const refused = {
+    'absorb-url.mjs': [
+      "const base = 'https://example.com'\nlet hits = 0, misses = 0\nexport function miss() { misses++ }\nexport { base, misses }\n",
+      'misses',
+    ],
+    'absorb-regex.mjs': ['const re = /a/\nlet n = 0\nexport { re, n }\n', 'n'],
+    'absorb-postfix.mjs': ['let i = 0\ni--\nconst k = 1\nlet n = 0\nexport { k, n }\n', 'n'],
+    'unicode-let.mjs': ['let π = 1;\nexport { π };\n', 'π'],
+    'function-var.mjs': ['function f() {}\nvar f = 1\nexport { f };\n', 'f'],
+  };
+  for (const [file, [text, name]] of Object.entries(refused)) {
+    write(file, text);
+    assert.throws(
+      () =>
+        bundle(
+          write(`uses-${file}`, `import { ${name} } from './${file}';\nexport { ${name} };\n`)
+        ),
+      new RegExp(`"${name}" is exported as let or var`),
+      file
+    );
+  }
+  write('urls.mjs', 'const url = "https://example.com"\nconst value = 7\nexport { url, value };\n');
+  write('unicode.mjs', 'const π = 3;\nconst x = 1;\nexport { π, /* reason */ x };\n');
+  const entry = write(
+    'uses-urls.mjs',
+    "import { value } from './urls.mjs';\nimport { π, x } from './unicode.mjs';\nexport const all = [value, π, x];\n"
+  );
+  const mod = await import(pathToFileURL(write('urls-out.mjs', bundle(entry))).href);
+  assert.deepEqual(mod.all, [7, 3, 1]);
+});
+
 test('the bin writes each pair and reports usage and errors', () => {
   const entry = write(
     'tiny.mjs',
