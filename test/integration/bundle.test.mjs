@@ -174,6 +174,30 @@ test('a const statement never absorbs the next line, and names with comments or 
   assert.deepEqual(mod.all, [7, 3, 1]);
 });
 
+test('a var that only mentions a function, or a const using in, still bundles', async () => {
+  write(
+    'fn-refs.mjs',
+    'function f() { var f = 1; return f; }\nvar other = f;\nfunction run() { var x = f(); return x; }\nexport { f, run };\n'
+  );
+  write('fn-semi.mjs', 'var count = 0\nfunction inc() { count++; return count }\nexport { inc }\n');
+  write(
+    'in-op.mjs',
+    "const has = 'a' in globalThis;\nconst isObj = (o) => 'a' in o;\nconst g = () => {\n  isObj({})\n  return has\n}\nexport { has, isObj, g };\n"
+  );
+  const entry = write(
+    'uses-fn.mjs',
+    "import { f, run } from './fn-refs.mjs';\nimport { inc } from './fn-semi.mjs';\nimport { has, isObj, g } from './in-op.mjs';\nexport const all = [f(), run(), inc(), inc(), has, isObj({ a: 1 }), g()];\n"
+  );
+  const mod = await import(pathToFileURL(write('fn-out.mjs', bundle(entry))).href);
+  assert.deepEqual(mod.all, [1, 1, 1, 2, false, true, false]);
+  write('block-var.mjs', 'function f() {}\nif (true) { var f = 2; }\nexport { f };\n');
+  assert.throws(
+    () =>
+      bundle(write('uses-block-var.mjs', "import { f } from './block-var.mjs';\nexport { f };\n")),
+    /"f" is exported as let or var/
+  );
+});
+
 test('the bin writes each pair and reports usage and errors', () => {
   const entry = write(
     'tiny.mjs',

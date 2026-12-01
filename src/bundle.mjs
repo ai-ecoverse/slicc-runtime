@@ -313,28 +313,32 @@ function compiles(text) {
   }
 }
 
+function joined(text) {
+  let depth = 0;
+  let out = '';
+  for (const c of code(text)) {
+    if (OPEN[c]) depth++;
+    else if (c === ')' || c === ']' || c === '}') depth--;
+    out += c === '\n' && depth === 0 ? ' ' : c;
+  }
+  return out;
+}
+
 export function provenConst(name, { kind, statement }) {
-  const own = prepare(statement);
+  const own = prepare(statement).slice(14);
   const single =
     kind === 'const'
-      ? compiles(`"use strict";\nfor (${own.slice(14)}\n; false; ) {}`)
-      : compiles(`"use strict";\n(${own.slice(14)}\n);`);
+      ? compiles(`"use strict";\n${joined(own)}`)
+      : compiles(`"use strict";\n(${own}\n);`);
   return (
     single &&
-    compiles(`"use strict";\n{${own.slice(14)}\n;}`) &&
-    !compiles(`"use strict";\n{${own.slice(14)}\n; let ${name}; }`)
+    compiles(`"use strict";\n{${own}\n;}`) &&
+    !compiles(`"use strict";\n{${own}\n; let ${name}; }`)
   );
 }
 
-function escaped(name) {
-  return name.replace(/[$]/g, '\\$');
-}
-
-function varMentions(body, name) {
-  return new RegExp(
-    `(?:^|[^\\p{ID_Continue}$.])var\\s[^;]*(?<![\\p{ID_Continue}$])${escaped(name)}(?![\\p{ID_Continue}$])`,
-    'u'
-  ).test(code(body));
+function functionsStable(inner) {
+  return compiles(`"use strict";\n{${prepare(inner).slice(14)}\n}`);
 }
 
 export function bindingProbe(inner) {
@@ -363,7 +367,7 @@ export function firstMutable(inner, names) {
   return names.find((name) => {
     if (!probe || !IDENTIFIER.test(name)) return legacyMutable(inner, name);
     if (probe(name)) return !constants.has(name) || !provenConst(name, constants.get(name));
-    return !functions.has(name) || varMentions(inner, name);
+    return !functions.has(name) || !functionsStable(inner);
   });
 }
 
