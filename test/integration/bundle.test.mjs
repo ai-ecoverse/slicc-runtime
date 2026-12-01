@@ -107,6 +107,41 @@ test('a const that a let initializer reads, or that a semicolon-free module expo
   );
 });
 
+test('a let or var the scanner could misread is still refused, so no import becomes a stale copy', () => {
+  const refused = {
+    'let-newline.mjs': 'let\ncount = 0;\nexport function bump() { count++; }\nexport { count };\n',
+    'ternary.mjs': 'let a = true\n  ? 1 : 2, count = 0;\nexport { count };\n',
+    'trivia.mjs': 'let /* reason */ count = 0;\nexport { count };\n',
+    'block-var.mjs': 'if (true) { var count = 0; }\nexport { count };\n',
+    'apostrophe.mjs':
+      "// it's the counter\nlet count = 0;\nexport function bump() { count++; }\nexport { count };\n",
+    'regex-class.mjs': 'const re = /[(]/;\nlet count = 0;\nexport { count };\n',
+    'regex-quote.mjs': 'const re = /"/;\nlet count = 0;\nexport { count };\n',
+  };
+  for (const [file, text] of Object.entries(refused)) {
+    write(file, text);
+    assert.throws(
+      () =>
+        bundle(write(`uses-${file}`, `import { count } from './${file}';\nexport { count };\n`)),
+      /"count" is exported as let or var/,
+      file
+    );
+  }
+  write(
+    'consts.mjs',
+    'const /* c */ M = 1;\nclass K {}\nfunction g() { return M; }\nconst u = import.meta.url;\nexport { M, K, g, u };\n'
+  );
+  assert.match(
+    bundle(
+      write(
+        'uses-consts2.mjs',
+        "import { M, K, g, u } from './consts.mjs';\nexport { M, K, g, u };\n"
+      )
+    ),
+    /return \{ M, K, g, u \}/
+  );
+});
+
 test('the bin writes each pair and reports usage and errors', () => {
   const entry = write(
     'tiny.mjs',
