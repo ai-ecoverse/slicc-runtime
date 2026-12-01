@@ -198,6 +198,34 @@ test('a var that only mentions a function, or a const using in, still bundles', 
   );
 });
 
+test('a function export is refused only when its own binding is a var or reassigned', async () => {
+  write(
+    'shadowed.mjs',
+    'function good() { return 1; }\nfunction shadowed() {}\nvar shadowed;\nfunction f(f) { var g = f; return g; }\nfunction h() { var h = 2; return h; }\nh.cache = {};\nconst note = "h = 5";\nexport { good, f, h };\n'
+  );
+  const entry = write(
+    'uses-shadowed.mjs',
+    "import { good, f, h } from './shadowed.mjs';\nexport const all = [good(), f(3), h()];\n"
+  );
+  const mod = await import(pathToFileURL(write('shadowed-out.mjs', bundle(entry))).href);
+  assert.deepEqual(mod.all, [1, 3, 2]);
+  const refused = {
+    'reassigned.mjs': 'function n() {}\nexport { n }\nn = 5\n',
+    'reassigned-later.mjs': 'function n() {}\nfunction set() { n = 5 }\nexport { n, set }\n',
+    'compound.mjs': 'function n() {}\nn += 1\nexport { n }\n',
+    'destructured.mjs': 'function n() {}\n;[n] = [1]\nexport { n }\n',
+    'nested-and-assigned.mjs': 'function n() { var n = 1; return n; }\nn = 3\nexport { n }\n',
+  };
+  for (const [file, text] of Object.entries(refused)) {
+    write(file, text);
+    assert.throws(
+      () => bundle(write(`uses-${file}`, `import { n } from './${file}';\nexport { n };\n`)),
+      /"n" is exported as let or var/,
+      file
+    );
+  }
+});
+
 test('the bin writes each pair and reports usage and errors', () => {
   const entry = write(
     'tiny.mjs',
