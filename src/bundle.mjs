@@ -83,6 +83,108 @@ function topLevel(mod, body, id) {
   });
 }
 
+const OPEN = { '(': ')', '[': ']', '{': '}' };
+const CONTINUES = /[,=+\-*/%&|^!<>?:.([{]\s*$/;
+
+function skipString(text, at) {
+  const quote = text[at];
+  let i = at + 1;
+  while (i < text.length && text[i] !== quote) {
+    if (text[i] === '\\') i++;
+    else if (quote === '`' && text[i] === '$' && text[i + 1] === '{')
+      i = skipGroup(text, i + 1) - 1;
+    i++;
+  }
+  return i + 1;
+}
+
+function skipGroup(text, at) {
+  const close = [OPEN[text[at]]];
+  let i = at + 1;
+  while (i < text.length && close.length) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') {
+      i = skipString(text, i);
+      continue;
+    }
+    if (OPEN[c]) close.push(OPEN[c]);
+    else if (c === close.at(-1)) close.pop();
+    i++;
+  }
+  return i;
+}
+
+function statementEnd(text, at) {
+  let i = at;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === ';') return i;
+    if (c === '"' || c === "'" || c === '`') i = skipString(text, i);
+    else if (OPEN[c]) i = skipGroup(text, i);
+    else if (c === '\n') {
+      const next = text.slice(i + 1).match(/^\s*(\S)/)?.[1];
+      if (!CONTINUES.test(text.slice(at, i)) && next !== ',' && next !== '.') return i;
+      i++;
+    } else i++;
+  }
+  return i;
+}
+
+function splitTop(text, separator) {
+  const parts = [];
+  let start = 0;
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') i = skipString(text, i);
+    else if (OPEN[c]) i = skipGroup(text, i);
+    else if (c === separator) {
+      parts.push(text.slice(start, i));
+      start = ++i;
+    } else i++;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+function targetOf(part) {
+  const at = splitTop(part, '=');
+  return at.length > 1 && !/^[=>]/.test(part.slice(at[0].length + 1)) ? at[0] : part;
+}
+
+function patternNames(pattern) {
+  const text = pattern.trim();
+  if (/^[A-Za-z_$][\w$]*$/.test(text)) return [text];
+  const open = text[0];
+  if (open !== '{' && open !== '[') return [];
+  return splitTop(text.slice(1, -1), ',').flatMap((element) => {
+    let target = targetOf(element)
+      .trim()
+      .replace(/^\.\.\./, '');
+    if (open === '{') {
+      const [key, ...rest] = splitTop(target, ':');
+      target = rest.length ? rest.join(':') : key;
+    }
+    return patternNames(target);
+  });
+}
+
+export function declaredMutable(body) {
+  const names = new Set();
+  let i = 0;
+  while (i < body.length) {
+    while (/\s/.test(body[i] ?? '')) i++;
+    if (i >= body.length) break;
+    const end = statementEnd(body, i);
+    const head = /^(?:let|var)\s/.exec(body.slice(i, end));
+    if (head)
+      for (const declarator of splitTop(body.slice(i + head[0].length, end), ','))
+        for (const name of patternNames(targetOf(declarator))) names.add(name);
+    i = end + 1;
+  }
+  return names;
+}
+
 function mutable(mod, name) {
   return new Error(
     `slicc-runtime-bundle: ${mod.file}: "${name}" is exported as let or var; a bundle can't keep it live, so export a const or a function`
@@ -92,6 +194,7 @@ function mutable(mod, name) {
 function wrapped(mod, body, id, name) {
   const names = [];
   const spreads = [];
+  const mutables = declaredMutable(body);
   const inner = body
     .replace(REEXPORT, (_, list, specifier) => {
       if (!list) spreads.push(id(specifier));
@@ -102,13 +205,7 @@ function wrapped(mod, body, id, name) {
     })
     .replace(LIST_EXPORT, (_, list) => {
       for (const { name: from, alias } of bindings(list)) {
-        if (
-          new RegExp(
-            `^(?:let|var)\\s[^;]*(?<![\\w$])${from.replaceAll('$', '\\$')}(?![\\w$])`,
-            'm'
-          ).test(body)
-        )
-          throw mutable(mod, from);
+        if (mutables.has(from)) throw mutable(mod, from);
         names.push(from === alias ? from : `${alias}: ${from}`);
       }
       return '';
