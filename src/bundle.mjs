@@ -89,7 +89,8 @@ const ID = '[\\p{ID_Start}$_][\\p{ID_Continue}$\\u200C\\u200D]*';
 const WORD_CHAR = /[\p{ID_Continue}$\u200C\u200D]/u;
 const WORD = /^[\p{ID_Continue}$\u200C\u200D]+/u;
 const IDENTIFIER = new RegExp(`^${ID}$`, 'u');
-const FUNCTION_HEAD = /^(?:async\s+)?function\s*\*?\s*/u;
+const GAP = '(?:\\s|\\/\\*[\\s\\S]*?\\*\\/|\\/\\/[^\\n]*)*';
+const FUNCTION_HEAD = new RegExp(`^(?:async${GAP})?function${GAP}\\*?${GAP}`, 'u');
 const HEAD = new RegExp(`^(const|class|(?:async\\s+)?function\\s*\\*?)\\s*(${ID})?`, 'u');
 const REGEX_AFTER =
   /^(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
@@ -169,16 +170,15 @@ function lexer(text) {
 
 function skipGroup(text, at) {
   const close = [OPEN[text[at]]];
-  const { step } = lexer(text);
+  const { step, prev } = lexer(text);
   let i = at + 1;
   while (i < text.length) {
     const c = text[i];
-    if (c === close.at(-1)) {
-      close.pop();
+    if (c === close.at(-1) || OPEN[c]) {
+      if (OPEN[c]) close.push(OPEN[c]);
+      else close.pop();
       if (!close.length) return i + 1;
-      i++;
-    } else if (OPEN[c]) {
-      close.push(OPEN[c]);
+      Object.assign(prev, { char: c, word: '' });
       i++;
     } else i = step(i);
   }
@@ -341,8 +341,20 @@ export function provenConst(name, { kind, statement }) {
   );
 }
 
-function escaped(name) {
-  return name.replace(/[$]/g, '\\$');
+function renameTemplate(text, name, replacement, skip) {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '\\') {
+      out += text.slice(i, i + 2);
+      i += 2;
+    } else if (text[i] === '$' && text[i + 1] === '{') {
+      const end = skipGroup(text, i + 1);
+      out += `\${${renameRefs(text.slice(i + 2, end - 1), name, replacement, skip - i - 2)}}`;
+      i = end;
+    } else out += text[i++];
+  }
+  return out;
 }
 
 export function renameRefs(text, name, replacement, skip) {
@@ -352,7 +364,11 @@ export function renameRefs(text, name, replacement, skip) {
   while (i < text.length) {
     const c = text[i];
     const skipped = trivia(text, i, prev);
-    if (skipped) {
+    if (skipped && c === '`') {
+      out += renameTemplate(text.slice(i, skipped.end), name, replacement, skip - i);
+      Object.assign(prev, { char: '0', word: '' });
+      i = skipped.end;
+    } else if (skipped) {
       out += text.slice(i, skipped.end);
       if (skipped.out === '0') Object.assign(prev, { char: '0', word: '' });
       i = skipped.end;
@@ -375,23 +391,8 @@ export function stableFunction(inner, name, at) {
   const fresh = `sliccRuntimeProbe${inner.length}`;
   const declared = `${inner.slice(0, at)}${fresh}${inner.slice(at + name.length)}`;
   const noVar = compiles(prepare(`function sliccRuntimeWrap() {\nlet ${name};\n${declared}\n}`));
-  const noAssignment =
-    compiles(prepare(renameRefs(inner, name, 'eval', at))) || !assignedLexically(inner, name);
+  const noAssignment = compiles(prepare(renameRefs(inner, name, 'eval', at)));
   return noVar && noAssignment;
-}
-
-function assignedLexically(inner, name) {
-  const id = escaped(name);
-  const edge = '(?<![\\p{ID_Continue}$.])';
-  const end = '(?![\\p{ID_Continue}$])';
-  const patterns = [
-    `(?<!\\b(?:var|let|const)\\s+)${edge}${id}${end}\\s*(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)?=(?![=>])`,
-    `(?:\\+\\+|--)\\s*${id}${end}`,
-    `${edge}${id}${end}\\s*(?:\\+\\+|--)`,
-    `[\\[{][^\\[\\]{}]*${edge}${id}${end}[^\\[\\]{}]*[\\]}]\\s*=(?![=>])`,
-  ];
-  const text = code(inner);
-  return patterns.some((pattern) => new RegExp(pattern, 'u').test(text));
 }
 
 export function bindingProbe(inner) {
@@ -452,6 +453,7 @@ function wrapped(mod, body, id, name) {
     .replace(DECLARATION, (_, kind, declared) => {
       if (kind === 'let' || kind === 'var') throw mutable(mod, declared);
       names.push(declared);
+      if (kind.includes('function')) locals.push(declared);
       return `${kind} ${declared}`;
     });
   const unsafe = firstMutable(inner, locals);

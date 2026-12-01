@@ -177,7 +177,7 @@ test('a const statement never absorbs the next line, and names with comments or 
 test('a var that only mentions a function, or a const using in, still bundles', async () => {
   write(
     'fn-refs.mjs',
-    'function f() { var f = 1; return f; }\nvar other = f;\nfunction run() { var x = f(); return x; }\nexport { f, run };\n'
+    'function f() { var g = 1; return g; }\nvar other = f;\nfunction run() { var x = f(); return x; }\nexport { f, run };\n'
   );
   write('fn-semi.mjs', 'var count = 0\nfunction inc() { count++; return count }\nexport { inc }\n');
   write(
@@ -198,23 +198,30 @@ test('a var that only mentions a function, or a const using in, still bundles', 
   );
 });
 
-test('a function export is refused only when its own binding is a var or reassigned', async () => {
+test('a function export is refused when its binding is a var, reassigned, or also bound in a nested scope', async () => {
   write(
     'shadowed.mjs',
-    'function good() { return 1; }\nfunction shadowed() {}\nvar shadowed;\nfunction f(f) { var g = f; return g; }\nfunction h() { var h = 2; return h; }\nh.cache = {};\nconst note = "h = 5";\nexport { good, f, h };\n'
+    'function good() { return 1; }\nfunction shadowed() {}\nvar shadowed;\nfunction f(x) { var g = x; return g; }\nfunction /* c */ h() { var k = 2; return `${k}`; }\nh.cache = {};\nconst note = "h = 5";\nexport { good, f, h };\n'
   );
   const entry = write(
     'uses-shadowed.mjs',
     "import { good, f, h } from './shadowed.mjs';\nexport const all = [good(), f(3), h()];\n"
   );
   const mod = await import(pathToFileURL(write('shadowed-out.mjs', bundle(entry))).href);
-  assert.deepEqual(mod.all, [1, 3, 2]);
+  assert.deepEqual(mod.all, [1, 3, '2']);
   const refused = {
     'reassigned.mjs': 'function n() {}\nexport { n }\nn = 5\n',
     'reassigned-later.mjs': 'function n() {}\nfunction set() { n = 5 }\nexport { n, set }\n',
     'compound.mjs': 'function n() {}\nn += 1\nexport { n }\n',
     'destructured.mjs': 'function n() {}\n;[n] = [1]\nexport { n }\n',
     'nested-and-assigned.mjs': 'function n() { var n = 1; return n; }\nn = 3\nexport { n }\n',
+    'nested-binding.mjs':
+      'function n() {}\nfunction f(o) { const { n } = o; return n; }\nexport { n }\n',
+    'for-of.mjs': 'function n() {}\nfor (n of [1]) {}\nexport { n }\n',
+    'nested-array.mjs': 'function n() {}\n;[[n]] = [[1]]\nexport { n }\n',
+    'nested-object.mjs': 'function n() {}\n;({ a: { b: n } } = { a: { b: 1 } })\nexport { n }\n',
+    'template.mjs': 'function n() {}\nfunction set() { return `${n = 5}`; }\nexport { n, set }\n',
+    'declared.mjs': 'export function n() {}\nn = 5\n',
   };
   for (const [file, text] of Object.entries(refused)) {
     write(file, text);
