@@ -89,6 +89,7 @@ const ID = '[\\p{ID_Start}$_][\\p{ID_Continue}$\\u200C\\u200D]*';
 const WORD_CHAR = /[\p{ID_Continue}$\u200C\u200D]/u;
 const WORD = /^[\p{ID_Continue}$\u200C\u200D]+/u;
 const IDENTIFIER = new RegExp(`^${ID}$`, 'u');
+const FUNCTION_HEAD = /^(?:async\s+)?function\s*\*?\s*/u;
 const HEAD = new RegExp(`^(const|class|(?:async\\s+)?function\\s*\\*?)\\s*(${ID})?`, 'u');
 const REGEX_AFTER =
   /^(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
@@ -280,7 +281,7 @@ function patternNames(pattern) {
 
 export function topLevelNames(body) {
   const constants = new Map();
-  const functions = new Set();
+  const functions = new Map();
   let i = 0;
   while (i < body.length) {
     const lead = /^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/.exec(body.slice(i))[0];
@@ -294,7 +295,10 @@ export function topLevelNames(body) {
         for (const name of patternNames(targetOf(declarator)))
           constants.set(name, { kind: 'const', statement });
     else if (head?.[1] === 'class' && head[2]) constants.set(head[2], { kind: 'class', statement });
-    else if (head?.[2]) functions.add(head[2]);
+    else if (head?.[2]) {
+      const raw = FUNCTION_HEAD.exec(statement);
+      if (raw) functions.set(head[2], i + raw[0].length);
+    }
     i = end + 1;
   }
   return { constants, functions };
@@ -337,8 +341,57 @@ export function provenConst(name, { kind, statement }) {
   );
 }
 
-function functionsStable(inner) {
-  return compiles(`"use strict";\n{${prepare(inner).slice(14)}\n}`);
+function escaped(name) {
+  return name.replace(/[$]/g, '\\$');
+}
+
+export function renameRefs(text, name, replacement, skip) {
+  const prev = { char: '', word: '' };
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    const skipped = trivia(text, i, prev);
+    if (skipped) {
+      out += text.slice(i, skipped.end);
+      if (skipped.out === '0') Object.assign(prev, { char: '0', word: '' });
+      i = skipped.end;
+    } else if (WORD_CHAR.test(c)) {
+      const word = WORD.exec(text.slice(i))[0];
+      const swap = word === name && prev.char !== '.' && i !== skip;
+      out += swap ? replacement : word;
+      Object.assign(prev, { char: word.at(-1), word });
+      i += word.length;
+    } else {
+      out += c;
+      if (!/\s/.test(c)) Object.assign(prev, { char: c, word: '' });
+      i++;
+    }
+  }
+  return out;
+}
+
+export function stableFunction(inner, name, at) {
+  const fresh = `sliccRuntimeProbe${inner.length}`;
+  const declared = `${inner.slice(0, at)}${fresh}${inner.slice(at + name.length)}`;
+  const noVar = compiles(prepare(`function sliccRuntimeWrap() {\nlet ${name};\n${declared}\n}`));
+  const noAssignment =
+    compiles(prepare(renameRefs(inner, name, 'eval', at))) || !assignedLexically(inner, name);
+  return noVar && noAssignment;
+}
+
+function assignedLexically(inner, name) {
+  const id = escaped(name);
+  const edge = '(?<![\\p{ID_Continue}$.])';
+  const end = '(?![\\p{ID_Continue}$])';
+  const patterns = [
+    `(?<!\\b(?:var|let|const)\\s+)${edge}${id}${end}\\s*(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)?=(?![=>])`,
+    `(?:\\+\\+|--)\\s*${id}${end}`,
+    `${edge}${id}${end}\\s*(?:\\+\\+|--)`,
+    `[\\[{][^\\[\\]{}]*${edge}${id}${end}[^\\[\\]{}]*[\\]}]\\s*=(?![=>])`,
+  ];
+  const text = code(inner);
+  return patterns.some((pattern) => new RegExp(pattern, 'u').test(text));
 }
 
 export function bindingProbe(inner) {
@@ -367,7 +420,7 @@ export function firstMutable(inner, names) {
   return names.find((name) => {
     if (!probe || !IDENTIFIER.test(name)) return legacyMutable(inner, name);
     if (probe(name)) return !constants.has(name) || !provenConst(name, constants.get(name));
-    return !functions.has(name) || !functionsStable(inner);
+    return !functions.has(name) || !stableFunction(inner, name, functions.get(name));
   });
 }
 
