@@ -48,7 +48,7 @@ It refuses, naming the file:
 - any other bare specifier, and `node:` imports;
 - an import cycle;
 - a default export in an imported module;
-- a `let` or `var` exported from an imported module (`export let`, or `export { x }` of any name that isn't provably a top-level `const`, `class` or function declaration: the engine compiles the module body to tell lexical bindings from `var` and function ones, and a lexical one must be declared by a top-level `const` or `class`, so a name its initializers only read, or a `let` inside a function, doesn't count, and anything the check can't prove is refused rather than copied), since an import of it would be a copy rather than a live binding;
+- a `let` or `var` exported from an imported module (`export let`, or `export { x }` of any name that isn't provably a top-level `const`, `class` or function declaration: the engine compiles the module body to tell lexical bindings from `var` and function ones, and a lexical one must be declared by a top-level `const` or `class` statement that the engine confirms is a single declaration of that name (a `const` must still compile with its top-level line breaks joined, so it can't have absorbed the next line), a function must not also be a module-scoped `var` (the body must compile inside a block, where a function declaration is lexical), so a name its initializers only read, or a `let` inside a function, doesn't count, and anything the check can't prove is refused rather than copied), since an import of it would be a copy rather than a live binding;
 - `export *` in the entry.
 
 esbuild (`--bundle --format=esm`) does the same job, if a runtime prefers it.

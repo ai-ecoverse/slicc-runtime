@@ -142,6 +142,62 @@ test('a let or var the scanner could misread is still refused, so no import beco
   );
 });
 
+test('a const statement never absorbs the next line, and names with comments or Unicode are kept', async () => {
+  const refused = {
+    'absorb-url.mjs': [
+      "const base = 'https://example.com'\nlet hits = 0, misses = 0\nexport function miss() { misses++ }\nexport { base, misses }\n",
+      'misses',
+    ],
+    'absorb-regex.mjs': ['const re = /a/\nlet n = 0\nexport { re, n }\n', 'n'],
+    'absorb-postfix.mjs': ['let i = 0\ni--\nconst k = 1\nlet n = 0\nexport { k, n }\n', 'n'],
+    'unicode-let.mjs': ['let π = 1;\nexport { π };\n', 'π'],
+    'function-var.mjs': ['function f() {}\nvar f = 1\nexport { f };\n', 'f'],
+  };
+  for (const [file, [text, name]] of Object.entries(refused)) {
+    write(file, text);
+    assert.throws(
+      () =>
+        bundle(
+          write(`uses-${file}`, `import { ${name} } from './${file}';\nexport { ${name} };\n`)
+        ),
+      new RegExp(`"${name}" is exported as let or var`),
+      file
+    );
+  }
+  write('urls.mjs', 'const url = "https://example.com"\nconst value = 7\nexport { url, value };\n');
+  write('unicode.mjs', 'const π = 3;\nconst x = 1;\nexport { π, /* reason */ x };\n');
+  const entry = write(
+    'uses-urls.mjs',
+    "import { value } from './urls.mjs';\nimport { π, x } from './unicode.mjs';\nexport const all = [value, π, x];\n"
+  );
+  const mod = await import(pathToFileURL(write('urls-out.mjs', bundle(entry))).href);
+  assert.deepEqual(mod.all, [7, 3, 1]);
+});
+
+test('a var that only mentions a function, or a const using in, still bundles', async () => {
+  write(
+    'fn-refs.mjs',
+    'function f() { var f = 1; return f; }\nvar other = f;\nfunction run() { var x = f(); return x; }\nexport { f, run };\n'
+  );
+  write('fn-semi.mjs', 'var count = 0\nfunction inc() { count++; return count }\nexport { inc }\n');
+  write(
+    'in-op.mjs',
+    "const has = 'a' in globalThis;\nconst isObj = (o) => 'a' in o;\nconst g = () => {\n  isObj({})\n  return has\n}\nexport { has, isObj, g };\n"
+  );
+  const entry = write(
+    'uses-fn.mjs',
+    "import { f, run } from './fn-refs.mjs';\nimport { inc } from './fn-semi.mjs';\nimport { has, isObj, g } from './in-op.mjs';\nexport const all = [f(), run(), inc(), inc(), has, isObj({ a: 1 }), g()];\n"
+  );
+  const mod = await import(pathToFileURL(write('fn-out.mjs', bundle(entry))).href);
+  assert.deepEqual(mod.all, [1, 1, 1, 2, false, true, false]);
+  write('block-var.mjs', 'function f() {}\nif (true) { var f = 2; }\nexport { f };\n');
+  assert.throws(
+    () =>
+      bundle(write('uses-block-var.mjs', "import { f } from './block-var.mjs';\nexport { f };\n")),
+    /"f" is exported as let or var/
+  );
+});
+
 test('the bin writes each pair and reports usage and errors', () => {
   const entry = write(
     'tiny.mjs',
