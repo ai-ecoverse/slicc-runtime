@@ -362,7 +362,14 @@ function renameInRegex(span, name, replacement) {
     `(?<![\\\\\\p{ID_Continue}$.])${name.replaceAll('$', '\\$')}(?![\\p{ID_Continue}$])`,
     'gu'
   );
-  return span.replace(edge, replacement);
+  const decoded = span.replace(
+    /\\u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))/g,
+    (escape, long, short) => {
+      const char = String.fromCodePoint(Number.parseInt(long ?? short, 16));
+      return WORD_CHAR.test(char) ? char : escape;
+    }
+  );
+  return decoded.replace(edge, replacement);
 }
 
 function renameSkipped(text, i, skipped, ctx) {
@@ -400,9 +407,14 @@ export function renameRefs(text, name, replacement, skip, spanName = () => null,
   return out;
 }
 
-const FRESH = 'evalSliccRuntimeFresh';
+function freshName(inner) {
+  let fresh = 'evalSliccRuntimeFresh';
+  while (inner.includes(fresh)) fresh += '_';
+  return fresh;
+}
 
 export function unassigned(inner, name, at) {
+  const fresh = freshName(inner);
   const spans = [];
   const plain = renameRefs(inner, name, 'eval', at, (pos) => {
     spans.push(pos);
@@ -412,7 +424,7 @@ export function unassigned(inner, name, at) {
   const only = (pos, as) =>
     renameRefs(inner, name, 'eval', at, (here) => (here === pos ? as : null));
   return spans.every(
-    (pos) => compiles(prepare(only(pos, 'eval'))) || !compiles(prepare(only(pos, FRESH)))
+    (pos) => compiles(prepare(only(pos, 'eval'))) || !compiles(prepare(only(pos, fresh)))
   );
 }
 
@@ -443,19 +455,24 @@ function legacyMutable(body, name) {
   ).test(body);
 }
 
+export function escapedIdentifier(inner) {
+  return /\\u/.test(code(inner)) || /\$\{[^}]*\\u/.test(inner);
+}
+
 export function firstMutable(inner, names) {
   const probe = bindingProbe(inner);
   const { constants, functions } = topLevelNames(inner);
   return names.find((name) => {
     if (!probe || !IDENTIFIER.test(name)) return legacyMutable(inner, name);
     if (probe(name)) return !constants.has(name) || !provenConst(name, constants.get(name));
+    if (escapedIdentifier(inner)) return true;
     return !functions.has(name) || !stableFunction(inner, name, functions.get(name));
   });
 }
 
 function unstable(mod, name) {
   return new Error(
-    `slicc-runtime-bundle: ${mod.file}: the function "${name}" can't be proven stable: it is reassigned, also declared with var, or its name is bound again inside another function; a bundle could only copy it, so rename that inner binding or stop reassigning it`
+    `slicc-runtime-bundle: ${mod.file}: the function "${name}" can't be proven stable: it is reassigned, also declared with var, its name is bound again inside another function, or the module spells an identifier with a \\u escape; a bundle could only copy it, so rename that inner binding or stop reassigning it`
   );
 }
 
