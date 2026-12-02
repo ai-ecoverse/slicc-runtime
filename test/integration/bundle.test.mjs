@@ -248,7 +248,10 @@ test('an assignment hidden behind a division the lexer reads as a regex is still
       file
     );
   }
-  write('regex-name.mjs', 'export function test(s) { return /test\\n|[test]/.test(s) }\n');
+  write(
+    'regex-name.mjs',
+    "export function test(s) { return /test\\n|[test]/.test(s) }\nexport function g(s) { return s.replace(/a/g, 'b') }\nexport function L(s) { return /\\p{L}/u.test(s) && /[a-g]/.test('g') }\n"
+  );
   const mod = await import(
     pathToFileURL(
       write(
@@ -256,13 +259,13 @@ test('an assignment hidden behind a division the lexer reads as a regex is still
         bundle(
           write(
             'uses-regex-name.mjs',
-            "import { test } from './regex-name.mjs';\nexport const hit = test('a test');\n"
+            "import { test, g, L } from './regex-name.mjs';\nexport const hit = [test('a test'), g('aa'), L('x')];\n"
           )
         )
       )
     ).href
   );
-  assert.equal(mod.hit, true);
+  assert.deepEqual(mod.hit, [true, 'bb', true]);
 });
 
 test('the bin writes each pair and reports usage and errors', () => {

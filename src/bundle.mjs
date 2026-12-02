@@ -378,7 +378,11 @@ export function renameRefs(text, name, replacement, skip) {
       i = skipped.end;
     } else if (skipped) {
       const span = text.slice(i, skipped.end);
-      out += c === '/' && skipped.out === '0' ? renameInRegex(span, name, replacement) : span;
+      const misread =
+        c === '/' &&
+        skipped.out === '0' &&
+        !compiles(prepare(`${text.slice(0, i)}(0)${text.slice(skipped.end)}`));
+      out += misread ? renameInRegex(span, name, replacement) : span;
       if (skipped.out === '0') Object.assign(prev, { char: '0', word: '' });
       i = skipped.end;
     } else if (WORD_CHAR.test(c)) {
