@@ -341,7 +341,7 @@ export function provenConst(name, { kind, statement }) {
   );
 }
 
-function renameTemplate(text, name, replacement, skip) {
+function renameTemplate(text, name, replacement, skip, spanName, base) {
   let out = '';
   let i = 0;
   while (i < text.length) {
@@ -350,7 +350,7 @@ function renameTemplate(text, name, replacement, skip) {
       i += 2;
     } else if (text[i] === '$' && text[i + 1] === '{') {
       const end = skipGroup(text, i + 1);
-      out += `\${${renameRefs(text.slice(i + 2, end - 1), name, replacement, skip - i - 2)}}`;
+      out += `\${${renameRefs(text.slice(i + 2, end - 1), name, replacement, skip - i - 2, spanName, base + i + 2)}}`;
       i = end;
     } else out += text[i++];
   }
@@ -365,24 +365,24 @@ function renameInRegex(span, name, replacement) {
   return span.replace(edge, replacement);
 }
 
-export function renameRefs(text, name, replacement, skip) {
+function renameSkipped(text, i, skipped, ctx) {
+  const { name, replacement, skip, spanName, base } = ctx;
+  const span = text.slice(i, skipped.end);
+  if (text[i] === '`') return renameTemplate(span, name, replacement, skip - i, spanName, base + i);
+  const renamed = text[i] === '/' && skipped.out === '0' ? spanName(base + i) : null;
+  return renamed ? renameInRegex(span, name, renamed) : span;
+}
+
+export function renameRefs(text, name, replacement, skip, spanName = () => null, base = 0) {
+  const ctx = { name, replacement, skip, spanName, base };
   const prev = { char: '', word: '' };
   let out = '';
   let i = 0;
   while (i < text.length) {
     const c = text[i];
     const skipped = trivia(text, i, prev);
-    if (skipped && c === '`') {
-      out += renameTemplate(text.slice(i, skipped.end), name, replacement, skip - i);
-      Object.assign(prev, { char: '0', word: '' });
-      i = skipped.end;
-    } else if (skipped) {
-      const span = text.slice(i, skipped.end);
-      const misread =
-        c === '/' &&
-        skipped.out === '0' &&
-        !compiles(prepare(`${text.slice(0, i)}(0)${text.slice(skipped.end)}`));
-      out += misread ? renameInRegex(span, name, replacement) : span;
+    if (skipped) {
+      out += renameSkipped(text, i, skipped, ctx);
       if (skipped.out === '0') Object.assign(prev, { char: '0', word: '' });
       i = skipped.end;
     } else if (WORD_CHAR.test(c)) {
@@ -400,12 +400,27 @@ export function renameRefs(text, name, replacement, skip) {
   return out;
 }
 
+const FRESH = 'evalSliccRuntimeFresh';
+
+export function unassigned(inner, name, at) {
+  const spans = [];
+  const plain = renameRefs(inner, name, 'eval', at, (pos) => {
+    spans.push(pos);
+    return null;
+  });
+  if (!compiles(prepare(plain))) return false;
+  const only = (pos, as) =>
+    renameRefs(inner, name, 'eval', at, (here) => (here === pos ? as : null));
+  return spans.every(
+    (pos) => compiles(prepare(only(pos, 'eval'))) || !compiles(prepare(only(pos, FRESH)))
+  );
+}
+
 export function stableFunction(inner, name, at) {
   const fresh = `sliccRuntimeProbe${inner.length}`;
   const declared = `${inner.slice(0, at)}${fresh}${inner.slice(at + name.length)}`;
   const noVar = compiles(prepare(`function sliccRuntimeWrap() {\nlet ${name};\n${declared}\n}`));
-  const noAssignment = compiles(prepare(renameRefs(inner, name, 'eval', at)));
-  return noVar && noAssignment;
+  return noVar && unassigned(inner, name, at);
 }
 
 export function bindingProbe(inner) {
