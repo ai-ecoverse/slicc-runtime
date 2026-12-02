@@ -365,7 +365,8 @@ function renameInRegex(span, name, replacement) {
   const decoded = span.replace(
     /\\u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))/g,
     (escape, long, short) => {
-      const char = String.fromCodePoint(Number.parseInt(long ?? short, 16));
+      const point = Number.parseInt(long ?? short, 16);
+      const char = point <= 0x10ffff ? String.fromCodePoint(point) : '';
       return WORD_CHAR.test(char) ? char : escape;
     }
   );
@@ -455,8 +456,40 @@ function legacyMutable(body, name) {
   ).test(body);
 }
 
+function templateParts(span) {
+  const parts = [];
+  for (let j = 0; j < span.length; j++) {
+    if (span[j] === '\\') j++;
+    else if (span[j] === '$' && span[j + 1] === '{') {
+      const end = skipGroup(span, j + 1);
+      const inside = span.slice(j + 2, end - 1);
+      parts.push(inside, ...interpolations(inside));
+      j = end - 1;
+    }
+  }
+  return parts;
+}
+
+export function interpolations(text) {
+  const parts = [];
+  const prev = { char: '', word: '' };
+  let i = 0;
+  while (i < text.length) {
+    const skipped = trivia(text, i, prev);
+    if (skipped) {
+      if (text[i] === '`') parts.push(...templateParts(text.slice(i, skipped.end)));
+      if (skipped.out === '0') Object.assign(prev, { char: '0', word: '' });
+      i = skipped.end;
+    } else {
+      if (!/\s/.test(text[i])) Object.assign(prev, { char: text[i], word: '' });
+      i++;
+    }
+  }
+  return parts.map(code);
+}
+
 export function escapedIdentifier(inner) {
-  return /\\u/.test(code(inner)) || /\$\{[^}]*\\u/.test(inner);
+  return /\\u/.test(code(inner)) || interpolations(inner).some((part) => /\\u/.test(part));
 }
 
 export function firstMutable(inner, names) {
