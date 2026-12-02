@@ -151,7 +151,7 @@ function lexer(text) {
     else if (OPEN[c]) end = skipGroup(text, i);
     else if (WORD_CHAR.test(c)) {
       const word = WORD.exec(text.slice(i))[0];
-      prev.word = word;
+      prev.word = prev.char === '.' ? '' : word;
       prev.char = word.at(-1);
       return i + word.length;
     } else {
@@ -231,7 +231,7 @@ function code(text) {
     } else if (WORD_CHAR.test(c)) {
       const word = WORD.exec(text.slice(i))[0];
       out += word;
-      Object.assign(prev, { char: word.at(-1), word });
+      Object.assign(prev, { char: word.at(-1), word: prev.char === '.' ? '' : word });
       i += word.length;
     } else {
       out += c;
@@ -397,7 +397,7 @@ export function renameRefs(text, name, replacement, skip, spanName = () => null,
       const word = WORD.exec(text.slice(i))[0];
       const swap = word === name && prev.char !== '.' && i !== skip;
       out += swap ? replacement : word;
-      Object.assign(prev, { char: word.at(-1), word });
+      Object.assign(prev, { char: word.at(-1), word: prev.char === '.' ? '' : word });
       i += word.length;
     } else {
       out += c;
@@ -482,7 +482,7 @@ export function interpolations(text) {
       i = skipped.end;
     } else if (WORD_CHAR.test(text[i])) {
       const word = WORD.exec(text.slice(i))[0];
-      Object.assign(prev, { char: word.at(-1), word });
+      Object.assign(prev, { char: word.at(-1), word: prev.char === '.' ? '' : word });
       i += word.length;
     } else {
       if (!/\s/.test(text[i])) Object.assign(prev, { char: text[i], word: '' });

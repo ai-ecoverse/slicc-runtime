@@ -308,6 +308,27 @@ test('escapes in strings, regexes, templates and comments keep a function export
   assert.equal(mod.v, 'A\\u0042CE10');
 });
 
+test('a keyword used as a member name is a division, so escapes in the string after it are kept', async () => {
+  write(
+    'member-keyword.mjs',
+    'const o = { return: 8 }\nexport function n() { return `${ o.return / "/`${\\u0041}`".length }` }\n'
+  );
+  const mod = await import(
+    pathToFileURL(
+      write(
+        'member-keyword-out.mjs',
+        bundle(
+          write(
+            'uses-member-keyword.mjs',
+            "import { n } from './member-keyword.mjs';\nexport const v = n();\n"
+          )
+        )
+      )
+    ).href
+  );
+  assert.equal(mod.v, String(8 / 7));
+});
+
 test('the bin writes each pair and reports usage and errors', () => {
   const entry = write(
     'tiny.mjs',
