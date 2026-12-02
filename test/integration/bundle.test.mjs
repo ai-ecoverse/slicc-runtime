@@ -160,7 +160,7 @@ test('a const statement never absorbs the next line, and names with comments or 
         bundle(
           write(`uses-${file}`, `import { ${name} } from './${file}';\nexport { ${name} };\n`)
         ),
-      new RegExp(`"${name}" is exported as let or var`),
+      new RegExp(`"${name}" (?:is exported as let or var|can.t be proven stable)`),
       file
     );
   }
@@ -194,7 +194,7 @@ test('a var that only mentions a function, or a const using in, still bundles', 
   assert.throws(
     () =>
       bundle(write('uses-block-var.mjs', "import { f } from './block-var.mjs';\nexport { f };\n")),
-    /"f" is exported as let or var/
+    /the function "f" can.t be proven stable/
   );
 });
 
@@ -227,10 +227,42 @@ test('a function export is refused when its binding is a var, reassigned, or als
     write(file, text);
     assert.throws(
       () => bundle(write(`uses-${file}`, `import { n } from './${file}';\nexport { n };\n`)),
-      /"n" is exported as let or var/,
+      /the function "n" can.t be proven stable: it is reassigned, also declared with var, or its name is bound again inside another function/,
       file
     );
   }
+});
+
+test('an assignment hidden behind a division the lexer reads as a regex is still refused', async () => {
+  const refused = {
+    'after-object.mjs':
+      'export function n() { return 1 }\nexport function set() { const x = {} / (n = 5, 1) / 1; return x }\n',
+    'after-postfix.mjs':
+      'export function n() { return 1 }\nlet a = 1\nexport function set() { const x = a++ / (n = 5, 1) / 1; return x }\n',
+  };
+  for (const [file, text] of Object.entries(refused)) {
+    write(file, text);
+    assert.throws(
+      () => bundle(write(`uses-${file}`, `import { n } from './${file}';\nexport { n };\n`)),
+      /the function "n" can't be proven stable/,
+      file
+    );
+  }
+  write('regex-name.mjs', 'export function test(s) { return /test\\n|[test]/.test(s) }\n');
+  const mod = await import(
+    pathToFileURL(
+      write(
+        'regex-name-out.mjs',
+        bundle(
+          write(
+            'uses-regex-name.mjs',
+            "import { test } from './regex-name.mjs';\nexport const hit = test('a test');\n"
+          )
+        )
+      )
+    ).href
+  );
+  assert.equal(mod.hit, true);
 });
 
 test('the bin writes each pair and reports usage and errors', () => {

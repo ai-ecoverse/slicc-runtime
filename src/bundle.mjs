@@ -357,6 +357,14 @@ function renameTemplate(text, name, replacement, skip) {
   return out;
 }
 
+function renameInRegex(span, name, replacement) {
+  const edge = new RegExp(
+    `(?<![\\\\\\p{ID_Continue}$.])${name.replaceAll('$', '\\$')}(?![\\p{ID_Continue}$])`,
+    'gu'
+  );
+  return span.replace(edge, replacement);
+}
+
 export function renameRefs(text, name, replacement, skip) {
   const prev = { char: '', word: '' };
   let out = '';
@@ -369,7 +377,8 @@ export function renameRefs(text, name, replacement, skip) {
       Object.assign(prev, { char: '0', word: '' });
       i = skipped.end;
     } else if (skipped) {
-      out += text.slice(i, skipped.end);
+      const span = text.slice(i, skipped.end);
+      out += c === '/' && skipped.out === '0' ? renameInRegex(span, name, replacement) : span;
       if (skipped.out === '0') Object.assign(prev, { char: '0', word: '' });
       i = skipped.end;
     } else if (WORD_CHAR.test(c)) {
@@ -425,6 +434,12 @@ export function firstMutable(inner, names) {
   });
 }
 
+function unstable(mod, name) {
+  return new Error(
+    `slicc-runtime-bundle: ${mod.file}: the function "${name}" can't be proven stable: it is reassigned, also declared with var, or its name is bound again inside another function; a bundle could only copy it, so rename that inner binding or stop reassigning it`
+  );
+}
+
 function mutable(mod, name) {
   return new Error(
     `slicc-runtime-bundle: ${mod.file}: "${name}" is exported as let or var; a bundle can't keep it live, so export a const or a function`
@@ -457,6 +472,7 @@ function wrapped(mod, body, id, name) {
       return `${kind} ${declared}`;
     });
   const unsafe = firstMutable(inner, locals);
+  if (unsafe && topLevelNames(inner).functions.has(unsafe)) throw unstable(mod, unsafe);
   if (unsafe) throw mutable(mod, unsafe);
   if (/^export\s+default\b/m.test(inner))
     throw new Error(
