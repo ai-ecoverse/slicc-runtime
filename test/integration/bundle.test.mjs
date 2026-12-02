@@ -227,7 +227,7 @@ test('a function export is refused when its binding is a var, reassigned, or als
     write(file, text);
     assert.throws(
       () => bundle(write(`uses-${file}`, `import { n } from './${file}';\nexport { n };\n`)),
-      /the function "n" can.t be proven stable: it is reassigned, also declared with var, or its name is bound again inside another function/,
+      /the function "n" can.t be proven stable: it is reassigned, also declared with var, its name is bound again inside another function, or the module spells an identifier with a \\u escape/,
       file
     );
   }
@@ -245,6 +245,11 @@ test('an assignment hidden behind a division the lexer reads as a regex is still
       "export function n(s) { return s.replace(/n/g, 'b') }\nexport function set() { const x = {} / (n = 5, 1) / 1; return x }\n",
     'in-template.mjs':
       'export function n() { return 1 }\nexport function set() { return `${ {} / (n = 5, 1) / 1 }` }\n',
+    'escaped.mjs': 'export function n() { return 1 }\nexport function set() { \\u006e = 5 }\n',
+    'escaped-division.mjs':
+      'export function n() { return 1 }\nexport function set() { const x = {} / (\\u006e = 5, 1) / 1; return x }\n',
+    'fresh-collision.mjs':
+      'export function n() { return 1 }\nexport function set() { const x = {} / (n = 5, ((n, evalSliccRuntimeFresh) => n)(1), 1) / 1; return x }\n',
     'after-postfix.mjs':
       'export function n() { return 1 }\nlet a = 1\nexport function set() { const x = a++ / (n = 5, 1) / 1; return x }\n',
   };
@@ -267,13 +272,34 @@ test('an assignment hidden behind a division the lexer reads as a regex is still
         bundle(
           write(
             'uses-regex-name.mjs',
-            "import { test, g, L } from './regex-name.mjs';\nexport const hit = [test('a test'), g('aa'), L('x')];\n"
+            "import { test, g, L, n } from './regex-name.mjs';\nexport const hit = [test('a test'), g('aa'), L('x'), n('g')];\n"
           )
         )
       )
     ).href
   );
-  assert.deepEqual(mod.hit, [true, 'bb', true]);
+  assert.deepEqual(mod.hit, [true, 'bb', true, true]);
+});
+
+test('escapes in strings, regexes, templates and comments keep a function export', async () => {
+  write(
+    'escapes-ok.mjs',
+    'export function n() { return "\\u0041" + /\\u0042/.source + `\\u0043` }\n// \\u0044\n'
+  );
+  const mod = await import(
+    pathToFileURL(
+      write(
+        'escapes-out.mjs',
+        bundle(
+          write(
+            'uses-escapes.mjs',
+            "import { n } from './escapes-ok.mjs';\nexport const v = n();\n"
+          )
+        )
+      )
+    ).href
+  );
+  assert.equal(mod.v, 'A\\u0042C');
 });
 
 test('the bin writes each pair and reports usage and errors', () => {
