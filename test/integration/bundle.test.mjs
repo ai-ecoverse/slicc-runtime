@@ -254,6 +254,8 @@ test('an assignment hidden behind a division the lexer reads as a regex is still
       'export function n() { return 1 }\nexport function set() { return `${({}) && (\\u006e = 5)}` }\n',
     'escaped-after-member.mjs':
       'export function n() { return 1 }\nexport function set() { return `${ {}.x || (\\u006e = 5) }` }\n',
+    'regex-after-return.mjs':
+      'export function n() { return 1 }\nexport function set() { return /"/.source + `${\\u006e = 5}` + "x" }\n',
     'after-postfix.mjs':
       'export function n() { return 1 }\nlet a = 1\nexport function set() { const x = a++ / (n = 5, 1) / 1; return x }\n',
   };
