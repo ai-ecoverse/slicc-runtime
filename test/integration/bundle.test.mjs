@@ -237,6 +237,14 @@ test('an assignment hidden behind a division the lexer reads as a regex is still
   const refused = {
     'after-object.mjs':
       'export function n() { return 1 }\nexport function set() { const x = {} / (n = 5, 1) / 1; return x }\n',
+    'call-after.mjs':
+      'export function n() { return 1 }\nexport function set() { const x = {} / (n = 5, 1) / (1); return x }\n',
+    'flags-ident.mjs':
+      'export function n() { return 1 }\nconst divisor = 1;\nexport function set() { const x = {} / (n = 5, 1) /divisor; return x }\n',
+    'mixed.mjs':
+      "export function n(s) { return s.replace(/n/g, 'b') }\nexport function set() { const x = {} / (n = 5, 1) / 1; return x }\n",
+    'in-template.mjs':
+      'export function n() { return 1 }\nexport function set() { return `${ {} / (n = 5, 1) / 1 }` }\n',
     'after-postfix.mjs':
       'export function n() { return 1 }\nlet a = 1\nexport function set() { const x = a++ / (n = 5, 1) / 1; return x }\n',
   };
@@ -250,7 +258,7 @@ test('an assignment hidden behind a division the lexer reads as a regex is still
   }
   write(
     'regex-name.mjs',
-    "export function test(s) { return /test\\n|[test]/.test(s) }\nexport function g(s) { return s.replace(/a/g, 'b') }\nexport function L(s) { return /\\p{L}/u.test(s) && /[a-g]/.test('g') }\n"
+    "export function test(s) { return /test\\n|[test]/.test(s) }\nexport function g(s) { return s.replace(/a/g, 'b') }\nexport function L(s) { return /\\p{L}/u.test(s) && /[a-g]/.test('g') }\nexport function half() { const x = {} / L.length / 2; return `${x}` }\nexport function n(s) { return /[f-n]/.test(s) }\n"
   );
   const mod = await import(
     pathToFileURL(
