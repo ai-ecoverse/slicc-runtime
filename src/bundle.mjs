@@ -480,6 +480,10 @@ export function interpolations(text) {
       if (text[i] === '`') parts.push(...templateParts(text.slice(i, skipped.end)));
       if (skipped.out === '0') Object.assign(prev, { char: '0', word: '' });
       i = skipped.end;
+    } else if (WORD_CHAR.test(text[i])) {
+      const word = WORD.exec(text.slice(i))[0];
+      Object.assign(prev, { char: word.at(-1), word });
+      i += word.length;
     } else {
       if (!/\s/.test(text[i])) Object.assign(prev, { char: text[i], word: '' });
       i++;
