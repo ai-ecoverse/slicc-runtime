@@ -250,6 +250,10 @@ test('an assignment hidden behind a division the lexer reads as a regex is still
       'export function n() { return 1 }\nexport function set() { const x = {} / (\\u006e = 5, 1) / 1; return x }\n',
     'fresh-collision.mjs':
       'export function n() { return 1 }\nexport function set() { const x = {} / (n = 5, ((n, evalSliccRuntimeFresh) => n)(1), 1) / 1; return x }\n',
+    'escaped-in-template.mjs':
+      'export function n() { return 1 }\nexport function set() { return `${({}) && (\\u006e = 5)}` }\n',
+    'escaped-after-member.mjs':
+      'export function n() { return 1 }\nexport function set() { return `${ {}.x || (\\u006e = 5) }` }\n',
     'after-postfix.mjs':
       'export function n() { return 1 }\nlet a = 1\nexport function set() { const x = a++ / (n = 5, 1) / 1; return x }\n',
   };
@@ -284,7 +288,7 @@ test('an assignment hidden behind a division the lexer reads as a regex is still
 test('escapes in strings, regexes, templates and comments keep a function export', async () => {
   write(
     'escapes-ok.mjs',
-    'export function n() { return "\\u0041" + /\\u0042/.source + `\\u0043` }\n// \\u0044\n'
+    'export function n() { return "\\u0041" + /\\u0042/.source + `\\u0043${"\\u0045"}` + /\\u{110000}/.source.length }\n// \\u0044\n'
   );
   const mod = await import(
     pathToFileURL(
@@ -299,7 +303,7 @@ test('escapes in strings, regexes, templates and comments keep a function export
       )
     ).href
   );
-  assert.equal(mod.v, 'A\\u0042C');
+  assert.equal(mod.v, 'A\\u0042CE10');
 });
 
 test('the bin writes each pair and reports usage and errors', () => {
