@@ -44,9 +44,7 @@ export interface RunRequest {
 }
 
 export type RunResult =
-  | number
-  | { code: number; signal?: undefined }
-  | { signal: number | SignalName; code?: undefined };
+  number | { code: number; signal?: undefined } | { signal: number | SignalName; code?: undefined };
 
 export type Run = (request: RunRequest) => Promise<RunResult>;
 

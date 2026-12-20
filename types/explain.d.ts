@@ -8,10 +8,7 @@ export interface PackageEntry {
 export type Need = string | PackageEntry;
 
 export type Installed =
-  | Iterable<string | { name: string }>
-  | ((entry: PackageEntry) => boolean)
-  | null
-  | undefined;
+  Iterable<string | { name: string }> | ((entry: PackageEntry) => boolean) | null | undefined;
 
 export declare const PACKAGES: Readonly<Record<string, PackageEntry>>;
 export declare const WIN64: readonly string[];
