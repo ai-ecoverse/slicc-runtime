@@ -71,13 +71,7 @@ export interface Message {
 }
 
 export type Payload =
-  | Uint8Array
-  | ArrayBuffer
-  | ArrayBufferView
-  | string
-  | object
-  | null
-  | undefined;
+  Uint8Array | ArrayBuffer | ArrayBufferView | string | object | null | undefined;
 
 export interface Hello {
   v: 1;
