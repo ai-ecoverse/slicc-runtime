@@ -153,7 +153,7 @@ function session(run, stamp, options) {
       new Promise((resolve) => {
         if (state.finished) return resolve([]);
         fetches.push({ got: [], resolve });
-        out(frame(FRAME.NEED, JSON.stringify({ paths })));
+        out(frame(FRAME.NEED, JSON.stringify({ paths: [...new Set(paths)], parts: true })));
       }),
     write: async (path, data) => {
       const bytes = bytesOf(data);

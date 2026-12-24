@@ -1,6 +1,7 @@
 import {
   credit,
   EXIT_MISSING,
+  FILE_MAX,
   FILE_PART,
   FORWARDED,
   FRAME,
@@ -109,7 +110,12 @@ async function pumpStdin(ctx, out, window, stop) {
   }
 }
 
-async function sendFile(ctx, out, path) {
+async function sendWhole(ctx, out, path) {
+  const data = await ctx.fs.readFile(path);
+  if (data.length <= FILE_MAX) await out.raw(fileFrame(FRAME.FILE, path, data));
+}
+
+async function sendParts(ctx, out, path) {
   const file = await ctx.open(path, { read: true });
   try {
     const size = await file.size();
@@ -125,8 +131,9 @@ async function sendFile(ctx, out, path) {
 }
 
 async function serveNeed(ctx, out, payload) {
-  const paths = json(payload)?.paths ?? [];
-  for (const path of new Set(paths)) await sendFile(ctx, out, path).catch(() => {});
+  const { paths = [], parts = false } = json(payload) ?? {};
+  const send = parts ? sendParts : sendWhole;
+  for (const path of paths) await send(ctx, out, path).catch(() => {});
   await out.send(FRAME.READY);
 }
 
