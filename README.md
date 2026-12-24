@@ -126,7 +126,7 @@ The launcher finds the facade in `SLICC_<FACADE>_URL` (`SLICC_LINUX_URL`), which
 | `stdout(bytes)`, `stderr(bytes)` | send output; await them for backpressure |
 | `on(event, listener)` | `'signal'`, `'resize'` and `'close'` (the launcher went away) |
 | `signal` | an `AbortSignal` for the connection closing or the run ending |
-| `files` | `read(paths)` and `write(path, data)`, as the calling process |
+| `files` | `read(paths)` and `write(path, data)`, as the calling process. `read` takes files of any size and leaves out what it can't read; `write` takes up to 16 MB. With a launcher from before an update, `read` leaves out files over 16 MB |
 
 `run` resolves with an exit code, `{ code }` or `{ signal }` (a number or a name such as `'SIGTERM'`). Throw `new Refusal(message, code)` to refuse: the launcher prints `message` as it is and exits with `code`, 126 by default. Any other throw is printed as `<name>: <message>`, also with 126. When the launcher goes away mid-run, `'close'` fires and `signal` aborts; the runtime should then end the guest program.
 

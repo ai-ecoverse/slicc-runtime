@@ -8,6 +8,7 @@ import {
   FRAME,
   fileFrame,
   fileOf,
+  filesOf,
   frame,
   json,
   reader,
@@ -152,7 +153,7 @@ function session(run, stamp, options) {
       new Promise((resolve) => {
         if (state.finished) return resolve([]);
         fetches.push({ got: [], resolve });
-        out(frame(FRAME.NEED, JSON.stringify({ paths })));
+        out(frame(FRAME.NEED, JSON.stringify({ paths: [...new Set(paths)], parts: true })));
       }),
     write: async (path, data) => {
       const bytes = bytesOf(data);
@@ -206,7 +207,7 @@ function session(run, stamp, options) {
     if (type === FRAME.FILE && fetches.length) return fetches[0].got.push(fileOf(payload));
     if (type === FRAME.READY && fetches.length) {
       const { got, resolve } = fetches.shift();
-      return resolve(got);
+      return resolve(filesOf(got));
     }
     return options.onFrame?.({ type, payload });
   }

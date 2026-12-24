@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runLauncher } from '../../src/launcher.mjs';
 import { facadeHook, Refusal } from '../../src/page.mjs';
+import { FILE_PART, FRAME, fileFrame, frame, json, reader } from '../../src/protocol.mjs';
 import { elf, pe } from './binaries.mjs';
 import { collect, fakeCtx } from './fake.mjs';
 
@@ -144,6 +145,42 @@ test('file staging: NEED, FILE, READY and PUT', async () => {
   });
   assert.equal(code, 0);
   assert.equal(new TextDecoder().decode(fake.files['/w/out.txt']), 'written');
+});
+
+test('a page and a launcher from before and after an update still hand files over whole', async () => {
+  const data = Uint8Array.from({ length: 3 * FILE_PART + 5 }, (_, i) => i >> 12);
+  const sizes = [];
+  const older = (hook) => (stamp) => {
+    const conn = hook(stamp);
+    const page = { onmessage: null, onclose: null };
+    const [fromLauncher, fromPage] = [reader(), reader()];
+    conn.onmessage = (bytes) => {
+      for (const { type, payload } of fromPage(bytes)) {
+        const { parts, ...asked } = type === FRAME.NEED ? json(payload) : {};
+        page.onmessage(frame(type, parts ? JSON.stringify(asked) : payload));
+      }
+    };
+    conn.onclose = () => page.onclose();
+    page.close = (reason) => conn.close(reason);
+    page.send = (bytes) => {
+      for (const { type, payload } of fromLauncher(bytes)) {
+        if (type === FRAME.FILE)
+          sizes.push(fileFrame(type, '/w/data', data).length - payload.length);
+        conn.send(frame(type, payload));
+      }
+    };
+    return page;
+  };
+  const read = async (request) => {
+    const [found] = await request.files.read(['/w/data', '/w/data']);
+    return Buffer.from(found.data).equals(data) ? 0 : 1;
+  };
+  for (const wrap of [older, (hook) => hook]) {
+    const hook = wrap(facadeHook(read));
+    const fake = fakeCtx({ argv: ['demo', 'ls'], env, files: { '/w/data': data }, hook });
+    assert.equal(await runLauncher(fake.ctx, options), 0, fake.text(2));
+  }
+  assert.deepEqual(sizes, [5]);
 });
 
 test('stdout is credit-limited: the page waits for acks', async () => {
