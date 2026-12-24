@@ -8,6 +8,7 @@ import {
   FRAME,
   fileFrame,
   fileOf,
+  filesOf,
   frame,
   json,
   reader,
@@ -206,7 +207,7 @@ function session(run, stamp, options) {
     if (type === FRAME.FILE && fetches.length) return fetches[0].got.push(fileOf(payload));
     if (type === FRAME.READY && fetches.length) {
       const { got, resolve } = fetches.shift();
-      return resolve(got);
+      return resolve(filesOf(got));
     }
     return options.onFrame?.({ type, payload });
   }

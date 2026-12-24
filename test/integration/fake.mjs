@@ -71,6 +71,7 @@ export function fakeCtx({
     async open(path) {
       const data = fileBytes(path);
       return {
+        size: async () => data.length,
         read: async (offset, length) => data.slice(offset, offset + length),
         close: async () => {},
       };

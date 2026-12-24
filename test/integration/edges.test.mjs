@@ -274,9 +274,10 @@ test('a tunnel stream can be cancelled', async () => {
   assert.equal(cancelled, 'bye');
 });
 
-test('concurrent files.read calls resolve in order, and a late one resolves empty', async () => {
+test('concurrent files.read calls resolve in order, a large file whole, and a late one empty', async () => {
   let request;
-  const files = { '/w/a': 'A', '/w/b': 'B', '/w/big': new Uint8Array(FILE_MAX + 1) };
+  const large = Uint8Array.from({ length: FILE_MAX + 1 }, (_, i) => (i * 31) >> 8);
+  const files = { '/w/a': 'A', '/w/b': 'B', '/w/big': large, '/w/empty': '' };
   const fake = fakeCtx({
     argv: ['demo', 'ls'],
     env,
@@ -286,13 +287,20 @@ test('concurrent files.read calls resolve in order, and a late one resolves empt
       const [a, b, big] = await Promise.all([
         r.files.read(['/w/a']),
         r.files.read(['/w/b']),
-        r.files.read(['/w/big']),
+        r.files.read(['/w/empty', '/w/big', '/w/none', '/w/big']),
       ]);
       assert.deepEqual(
         [...a, ...b].map(({ path }) => path),
         ['/w/a', '/w/b']
       );
-      assert.deepEqual(big, []);
+      assert.deepEqual(
+        big.map(({ path, data }) => [path, data.length]),
+        [
+          ['/w/empty', 0],
+          ['/w/big', FILE_MAX + 1],
+        ]
+      );
+      assert.ok(Buffer.from(big[1].data).equals(large));
       await assert.rejects(r.files.write('/w/huge', new Uint8Array(FILE_MAX + 1)), RangeError);
       return 0;
     }),

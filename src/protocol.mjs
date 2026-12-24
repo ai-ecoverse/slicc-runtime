@@ -5,6 +5,7 @@ export const MAX_FRAME = 16 * 1024 * 1024;
 export const READ_MAX = 64 * 1024;
 export const CHUNK = 64 * 1024;
 export const FILE_MAX = MAX_FRAME - 64 * 1024;
+export const FILE_PART = 1024 * 1024;
 export const EXIT_MISSING = 126;
 
 export const FRAME = Object.freeze({
@@ -135,8 +136,8 @@ export function json(payload) {
   }
 }
 
-export function fileFrame(type, path, data) {
-  const head = encoder.encode(JSON.stringify({ path }));
+export function fileFrame(type, path, data, size) {
+  const head = encoder.encode(JSON.stringify({ path, size }));
   const body = bytesOf(data);
   const payload = new Uint8Array(4 + head.length + body.length);
   new DataView(payload.buffer).setUint32(0, head.length);
@@ -147,8 +148,31 @@ export function fileFrame(type, path, data) {
 
 export function fileOf(payload) {
   const size = new DataView(payload.buffer, payload.byteOffset).getUint32(0);
-  const { path } = JSON.parse(decoder.decode(payload.subarray(4, 4 + size)));
-  return { path, data: payload.slice(4 + size) };
+  const head = JSON.parse(decoder.decode(payload.subarray(4, 4 + size)));
+  const data = payload.slice(4 + size);
+  return { path: head.path, size: head.size ?? data.length, data };
+}
+
+export function filesOf(parts) {
+  const files = new Map();
+  for (const { path, size, data } of parts) {
+    if (!files.has(path)) files.set(path, { size, got: 0, chunks: [] });
+    const file = files.get(path);
+    file.chunks.push(data);
+    file.got += data.length;
+  }
+  const out = [];
+  for (const [path, { size, got, chunks }] of files) {
+    if (got !== size) continue;
+    const data = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      data.set(chunk, at);
+      at += chunk.length;
+    }
+    out.push({ path, data });
+  }
+  return out;
 }
 
 export function credit(window = WINDOW) {

@@ -4,7 +4,14 @@ export declare const WINDOW: number;
 export declare const MAX_FRAME: number;
 export declare const READ_MAX: number;
 export declare const CHUNK: number;
+export interface FilePart {
+  path: string;
+  size: number;
+  data: Uint8Array;
+}
+
 export declare const FILE_MAX: number;
+export declare const FILE_PART: number;
 export declare const EXIT_MISSING: 126;
 
 export declare const FRAME: Readonly<{
@@ -111,8 +118,14 @@ export declare function frame(type: number, payload?: Payload): Uint8Array;
 export declare function reader(max?: number): (bytes: Uint8Array) => Message[];
 export declare function text(payload: Uint8Array): string;
 export declare function json<T = unknown>(payload: Uint8Array): T | null;
-export declare function fileFrame(type: number, path: string, data: Payload): Uint8Array;
-export declare function fileOf(payload: Uint8Array): { path: string; data: Uint8Array };
+export declare function fileFrame(
+  type: number,
+  path: string,
+  data: Payload,
+  size?: number
+): Uint8Array;
+export declare function fileOf(payload: Uint8Array): FilePart;
+export declare function filesOf(parts: FilePart[]): { path: string; data: Uint8Array }[];
 export declare function credit(window?: number): Credit;
 export declare function exitOf(
   end: number | { code?: number; signal?: number | string | null } | null | undefined
