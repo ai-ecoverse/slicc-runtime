@@ -120,11 +120,13 @@ async function sendParts(ctx, out, path) {
   const file = await ctx.open(path, { read: true });
   try {
     let at = 0;
-    do {
-      const data = await file.read(at, Math.min(FILE_PART, size - at));
-      await out.raw(fileFrame(FRAME.FILE, path, data, size));
-      at = data.length ? at + data.length : size;
-    } while (at < size);
+    let more = true;
+    while (more) {
+      const data = await file.read(at, FILE_PART);
+      if (data.length || !at) await out.raw(fileFrame(FRAME.FILE, path, data, size));
+      at += data.length;
+      more = data.length > 0 && at <= size;
+    }
   } finally {
     await file.close();
   }
