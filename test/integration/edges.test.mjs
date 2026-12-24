@@ -277,7 +277,14 @@ test('a tunnel stream can be cancelled', async () => {
 test('concurrent files.read calls resolve in order, a large file whole, and a late one empty', async () => {
   let request;
   const large = Uint8Array.from({ length: FILE_MAX + 1 }, (_, i) => (i * 31) >> 8);
-  const files = { '/w/a': 'A', '/w/b': 'B', '/w/big': large, '/w/empty': '', '/w/grew': 'abcdef' };
+  const files = {
+    '/w/a': 'A',
+    '/w/b': 'B',
+    '/w/big': large,
+    '/w/empty': '',
+    '/w/grew': 'abcdef',
+    '/w/dir': '',
+  };
   const fake = fakeCtx({
     argv: ['demo', 'ls'],
     env,
@@ -287,7 +294,7 @@ test('concurrent files.read calls resolve in order, a large file whole, and a la
       const [a, b, big] = await Promise.all([
         r.files.read(['/w/a']),
         r.files.read(['/w/b']),
-        r.files.read(['/w/empty', '/w/grew', '/w/big', '/w/none', '/w/big']),
+        r.files.read(['/w/empty', '/w/grew', '/w/big', '/w/none', '/w/big', '/w/dir']),
       ]);
       assert.deepEqual(
         [...a, ...b].map(({ path }) => path),
@@ -306,10 +313,8 @@ test('concurrent files.read calls resolve in order, a large file whole, and a la
     }),
   });
   const { stat } = fake.ctx.fs;
-  fake.ctx.fs.stat = async (path) => ({
-    ...(await stat(path)),
-    ...(path === '/w/grew' && { size: 3 }),
-  });
+  const other = { '/w/grew': { size: 3 }, '/w/dir': { isFile: false } };
+  fake.ctx.fs.stat = async (path) => ({ ...(await stat(path)), ...other[path] });
   assert.equal(await runLauncher(fake.ctx, options), 0);
   assert.deepEqual(await request.files.read(['/w/a']), []);
 });
