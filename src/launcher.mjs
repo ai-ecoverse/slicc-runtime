@@ -116,9 +116,9 @@ async function sendWhole(ctx, out, path) {
 }
 
 async function sendParts(ctx, out, path) {
+  const { size } = await ctx.fs.stat(path);
   const file = await ctx.open(path, { read: true });
   try {
-    const size = await file.size();
     let at = 0;
     do {
       const data = await file.read(at, Math.min(FILE_PART, size - at));
