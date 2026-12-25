@@ -329,6 +329,36 @@ test('a keyword used as a member name is a division, so escapes in the string af
   assert.equal(mod.v, String(8 / 7));
 });
 
+test('a spread is not a member access, so await and a regex after it keep a function export', async () => {
+  write(
+    'spread.mjs',
+    'export async function n() { return [...await /\\u0041/.exec("A")] }\nexport async function m() { return `${[...await /\\u0042/.exec("B")]}` }\nexport function r() { return [.../\\u0043/.exec("C")] }\n'
+  );
+  const mod = await import(
+    pathToFileURL(
+      write(
+        'spread-out.mjs',
+        bundle(
+          write(
+            'uses-spread.mjs',
+            "import { m, n, r } from './spread.mjs';\nexport const v = [await n(), await m(), r()];\n"
+          )
+        )
+      )
+    ).href
+  );
+  assert.deepEqual(mod.v, [['A'], 'B', ['C']]);
+});
+
+test('a function that a rest element assigns to is refused', () => {
+  write('rest-assigned.mjs', 'export function n() {}\n[...n] = [1];\n');
+  assert.throws(
+    () =>
+      bundle(write('uses-rest.mjs', "import { n } from './rest-assigned.mjs';\nexport { n };\n")),
+    /the function "n" can't be proven stable/
+  );
+});
+
 test('the bin writes each pair and reports usage and errors', () => {
   const entry = write(
     'tiny.mjs',

@@ -139,6 +139,10 @@ function regexHere(prev) {
   return !prev.char || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev.char) || REGEX_AFTER.test(prev.word);
 }
 
+function mark(text, i) {
+  return text.slice(i - 2, i + 1) === '...' ? ',' : text[i];
+}
+
 function lexer(text) {
   const prev = { char: '', word: '' };
   const step = (i) => {
@@ -156,7 +160,7 @@ function lexer(text) {
       return i + word.length;
     } else {
       if (!/\s/.test(c)) {
-        prev.char = c;
+        prev.char = mark(text, i);
         prev.word = '';
       }
       return i + 1;
@@ -235,7 +239,7 @@ function code(text) {
       i += word.length;
     } else {
       out += c;
-      if (!/\s/.test(c)) Object.assign(prev, { char: c, word: '' });
+      if (!/\s/.test(c)) Object.assign(prev, { char: mark(text, i), word: '' });
       i++;
     }
   }
@@ -401,7 +405,7 @@ export function renameRefs(text, name, replacement, skip, spanName = () => null,
       i += word.length;
     } else {
       out += c;
-      if (!/\s/.test(c)) Object.assign(prev, { char: c, word: '' });
+      if (!/\s/.test(c)) Object.assign(prev, { char: mark(text, i), word: '' });
       i++;
     }
   }
@@ -485,7 +489,7 @@ export function interpolations(text) {
       Object.assign(prev, { char: word.at(-1), word: prev.char === '.' ? '' : word });
       i += word.length;
     } else {
-      if (!/\s/.test(text[i])) Object.assign(prev, { char: text[i], word: '' });
+      if (!/\s/.test(text[i])) Object.assign(prev, { char: mark(text, i), word: '' });
       i++;
     }
   }
