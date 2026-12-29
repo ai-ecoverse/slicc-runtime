@@ -84,7 +84,7 @@
   "devDependencies": {
     "@ai-ecoverse/slicc-kernel": "1.227.34",
     "@ai-ecoverse/slicc-shared-web": "3.18.0",
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "lefthook": "2.3.3",
     "monocart-coverage-reports": "3.3.2",
     "semantic-release": "26.0.2",
