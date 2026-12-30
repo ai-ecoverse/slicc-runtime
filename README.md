@@ -1,5 +1,7 @@
 # slicc-runtime
 
+![Sliccy, a felt ice-cream cone, welcomes a duck, a rabbit and a fox with suitcases at a hotel desk](https://raw.githubusercontent.com/ai-ecoverse/slicc-runtime/main/docs/hero.webp)
+
 `@ai-ecoverse/slicc-runtime` is the shared library of SLICC's optional runtimes: [slicc-linux](https://github.com/ai-ecoverse/slicc-linux), [slicc-windows](https://github.com/ai-ecoverse/slicc-windows) and [slicc-darwin](https://github.com/ai-ecoverse/slicc-darwin). A runtime runs another OS's programs from seven's shell: a Linux ELF, a Windows `.exe` or a macOS binary runs like a native program, with its stdin, stdout, terminal, signals and exit status.
 
 Each runtime has three parts:
