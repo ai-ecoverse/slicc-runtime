@@ -82,7 +82,7 @@
     "release": "semantic-release"
   },
   "devDependencies": {
-    "@ai-ecoverse/slicc-kernel": "1.232.3",
+    "@ai-ecoverse/slicc-kernel": "1.232.7",
     "@ai-ecoverse/slicc-shared-web": "3.19.0",
     "@biomejs/biome": "2.6.12",
     "lefthook": "2.3.3",
